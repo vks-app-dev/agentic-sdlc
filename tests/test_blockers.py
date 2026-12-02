@@ -240,3 +240,31 @@ def test_open_questions_are_answered_in_the_spec(repo: Path) -> None:
     text = spec.read_text()
     assert "- [x] Q2 (AC-11, blocking)" in text and "**Answer:** (b) 422, the cap applies after filters" in text
     assert "## Resolved decisions" in text and "- [ ] Q1" in text
+
+
+def test_open_questions_in_bold_and_non_blocking_are_read(repo: Path) -> None:
+    from agentic_sdlc import questions, trace, validate
+
+    text = ("## Open questions\n"
+            "- [ ] **Q1 (AC-32, non-blocking):** Copy as shared? (a) yes (b) per tenant\n  **Answer:**\n"
+            "- [ ] **Q2 (AC-29, blocking):** Guard on zero rows?\n  **Answer:**\n"
+            "- [x] **Q3 (scope, non blocking):** Sync promotions now?\n  **Answer:** no\n"
+            "- [ ] Q4 (blocking): Plain form still works?\n  **Answer:**\n")
+    qs = questions.parse(text)
+    assert [q["id"] for q in qs] == ["Q1", "Q2", "Q3", "Q4"]
+    assert [q["blocking"] for q in qs] == [False, True, False, True]
+    assert [q["answered"] for q in qs] == [False, False, True, False]
+    assert qs[0]["text"].startswith("Copy as shared?") and [o["key"] for o in qs[0]["options"]] == ["a", "b"]
+    assert trace.answered_questions(text) == ["Q3: Sync promotions now? → no"]
+
+    git(repo, "checkout", "-q", "main")
+    c = config.load(repo)
+    req = new_work(repo, c, "Bold questions", "feature", [], "x")["req"]
+    spec = repo / "specs" / f"{req}.md"
+    template = "".join(ln for ln in spec.read_text().splitlines(True) if "(AC-?, blocking|non-blocking)" not in ln)
+    spec.write_text(template + "\n" + text)
+    lint = validate.spec_lint(repo, req, "feature", config.work_type(c, "feature")["template"])
+    assert "1 blocking open question(s) waiting for an answer" in lint["warnings"]
+    r = questions.answer(repo, state.load(repo, req), {"Q2": "(a) refuse on zero rows"}, by="dev")
+    assert r["saved"] == ["Q2"] and r["blocking_open"] == 1
+    assert "- [x] **Q2 (AC-29, blocking):**" in spec.read_text()

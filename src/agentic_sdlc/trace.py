@@ -38,7 +38,7 @@ def _section(spec: str, heading: str) -> list[str]:
     return [line.strip()[2:].strip() for line in body.splitlines() if line.strip().startswith("- ") and line.strip() != "-"]
 
 
-QUESTION = re.compile(r"^\s*-\s+\[[ xX]\]\s+\*\*(Q\d+)[^*]*\*\*\s*(.*)$")
+QUESTION = re.compile(r"^\s*-\s+\[[ xX]\]\s+(?:\*\*(Q\d+)[^*]*\*\*|(Q\d+)\b[:\s]*)\s*(.*)$")
 ANSWER = re.compile(r"^\s*\*\*Answer:\*\*\s*(.*)$")
 
 
@@ -47,7 +47,7 @@ def answered_questions(spec: str) -> list[str]:
     out, current = [], None
     for line in spec.splitlines():
         if m := QUESTION.match(line):
-            current = (m.group(1), m.group(2).strip())
+            current = (m.group(1) or m.group(2), m.group(3).strip())
         elif current and (a := ANSWER.match(line)):
             if a.group(1).strip():
                 q = current[1] if len(current[1]) <= 90 else current[1][:87] + "..."

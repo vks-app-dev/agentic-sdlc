@@ -18,7 +18,14 @@ from typing import Any
 
 from . import events, state
 
-_ITEM = re.compile(r"^- \[( |x|X)\] (Q\d+)\b[:\s]*(.*)$")
+# Agents write `- [ ] Q3: …` or, more often, `- [ ] **Q3 (AC-2, blocking):** …`; both count.
+_ITEM = re.compile(r"^\s*-\s+\[(?P<box>[ xX])\]\s+(?:\*\*(?P<bid>Q\d+)\b(?P<tag>[^*]*)\*\*|(?P<id>Q\d+)\b)[:\s]*(?P<text>.*)$")
+# "blocking", but not "non-blocking" / "non blocking".
+BLOCKING = re.compile(r"(?<!non-)(?<!non )\bblocking\b", re.I)
+
+
+def _qid(m: re.Match[str]) -> str:
+    return m["bid"] or m["id"]
 _ANSWER = re.compile(r"^\s*\*\*Answer:\*\*\s*(.*)$")
 
 
@@ -65,7 +72,8 @@ def parse(text: str) -> list[dict[str, Any]]:
         m = _ITEM.match(lines[i])
         if not m:
             continue
-        body = m.group(3).strip()
+        body = m["text"].strip()
+        header = m["tag"] if m["bid"] and m["tag"].strip() else body
         answer = ""
         j = i + 1
         while j < sec[1] and not _ITEM.match(lines[j]) and not lines[j].startswith("## "):
@@ -73,8 +81,8 @@ def parse(text: str) -> list[dict[str, Any]]:
             if a:
                 answer = a.group(1).strip()
             j += 1
-        out.append({"id": m.group(2), "text": body, "answered": bool(answer) or m.group(1) != " ",
-                    "answer": answer, "blocking": bool(re.search(r"\bblocking\b", body, re.I)),
+        out.append({"id": _qid(m), "text": body, "answered": bool(answer) or m["box"] != " ",
+                    "answer": answer, "blocking": bool(BLOCKING.search(header)),
                     "options": _options(body)})
     return out
 
@@ -100,9 +108,9 @@ def answer(root: Path, item: dict[str, Any], answers: dict[str, str], by: str) -
     done, i = [], sec[0]
     while i < len(lines):
         m = _ITEM.match(lines[i])
-        if m and m.group(2) in answers:
-            qid = m.group(2)
-            lines[i] = re.sub(r"^- \[ \]", "- [x]", lines[i])  # tick it, keep the question as the agents wrote it
+        if m and _qid(m) in answers:
+            qid = _qid(m)
+            lines[i] = re.sub(r"^(\s*-\s+)\[ \]", r"\1[x]", lines[i])  # tick it, keep the question as the agents wrote it
             j = i + 1
             while j < len(lines) and not _ITEM.match(lines[j]) and not lines[j].startswith("## "):
                 if _ANSWER.match(lines[j]):

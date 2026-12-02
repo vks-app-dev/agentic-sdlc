@@ -141,7 +141,7 @@ def spec_lint(root: Path, req: str, wtype: str, template_name: str) -> dict[str,
             errors.append(f"{a['id']}: set a priority (must, should or could)")
     if re.search(r"^Type:.*Priority:\s*must / should / could", text, re.M):
         warnings.append("header: choose the priority (must, should or could)")
-    blocking = len(re.findall(r"^\s*-\s+\[ \]\s+\*\*Q\d+[^*]*blocking[^*]*\*\*", text, re.M | re.I))
+    blocking = len(re.findall(r"^\s*-\s+\[ \]\s+\*\*Q\d+[^*]*(?<!non-)(?<!non )\bblocking\b[^*]*\*\*", text, re.M | re.I))
     if blocking:
         warnings.append(f"{blocking} blocking open question(s) waiting for an answer")
     return {"ok": not errors, "errors": errors, "warnings": warnings, "acceptance_criteria": len(acs),
