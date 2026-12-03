@@ -8,12 +8,12 @@
 
 ## 2. Install on a machine
 ```bash
-uv tool install "git+https://github.com/vks-app-dev/agentic-sdlc@v0.9.0"      # the sdlc CLI, pinned to a release
+uv tool install "git+https://github.com/vks-app-dev/agentic-sdlc@v0.9.1"      # the sdlc CLI, pinned to a release
 claude plugin marketplace add vks-app-dev/agentic-sdlc                         # the Claude Code plugin
 claude plugin install agentic-sdlc@agentic-sdlc
 sdlc --version
 ```
-Upgrade with `uv tool install "git+https://github.com/vks-app-dev/agentic-sdlc@v0.9.0" --force`, then update the plugin
+Upgrade with `uv tool install "git+https://github.com/vks-app-dev/agentic-sdlc@v0.9.1" --force`, then update the plugin
 with `/plugin`. Then, in each project, `sdlc upgrade` (and `sdlc doctor`) brings its config and generated files
 up to the new version; commit the result.
 
