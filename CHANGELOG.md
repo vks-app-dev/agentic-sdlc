@@ -5,6 +5,8 @@ same version; `sdlc doctor` warns when they differ.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
 ### Added
 - Short documents, on by default (`documents.format: short`): a short spec and change template, a word limit under the
   title of every spec, design, plan, QA and release document, writing rules in CLAUDE.md and each writing agent, and

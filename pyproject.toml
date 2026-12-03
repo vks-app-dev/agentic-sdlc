@@ -1,6 +1,6 @@
 [project]
 name = "agentic-sdlc"
-version = "0.8.0"
+version = "0.9.0"
 description = "Multi-agent AI-native SDLC: stages, human gates, task DAG and live status for any repo"
 readme = "README.md"
 license = "MIT"
