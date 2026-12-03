@@ -97,8 +97,9 @@ export function Settings() {
         <div>
           <h1>Settings</h1>
           <p className="muted">
-            How agents write documents and which Claude model each one runs on. Saved to <code>sdlc.config.yaml</code>;
-            agents already running keep their model until they finish.
+            How agents write documents and which Claude model each one runs on. Saved to <code>sdlc.config.yaml</code> and
+            used straight away, no restart: the next agent started gets its new model, even within a run in progress.
+            A run's orchestrator keeps the model it started with.
           </p>
         </div>
         <div className="lib-stats">
@@ -119,7 +120,8 @@ export function Settings() {
         </div>
         <div className="muted small lib-hint">
           New work items start from the {format} spec template (see Library → Specs). One item can differ:{" "}
-          <code>sdlc new "&lt;title&gt;" --format {format === "short" ? "long" : "short"}</code>. Items already started keep their format.
+          <code>sdlc new "&lt;title&gt;" --format {format === "short" ? "long" : "short"}</code>. Items in progress use the new format for
+          documents they have not created yet (design, plan, QA, release); documents already written are not changed.
         </div>
       </section>
 

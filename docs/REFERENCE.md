@@ -423,7 +423,9 @@ cd your-repo && sdlc dashboard          # opens http://127.0.0.1:8765
 - **Settings**: the document format (short or long), the model profile, and a model for the orchestrator, all
   agents, each stage or one agent, with the price of each model and what every agent will run on. Saving writes
   `documents` and `models` in `sdlc.config.yaml` (comments in that file are not kept) and refreshes CLAUDE.md; it is
-  a person's action, like approving. Agents already running keep their model.
+  a person's action, like approving. No restart is needed: the next agent dispatched (even within a run in progress)
+  gets its new model, while a run's orchestrator keeps the model it started with. Items in progress use a new
+  document format for the documents they have not created yet; documents already written are not changed.
 - **Run agents from the UI**: *▶ Run agents* on a work item (or *Send back & run agents* on a gate) starts `/sdlc-run <REQ>` as a headless Claude Code process in the repo. Its log streams into the page, and *Stop* ends it. One run per work item; runs stop at the next gate, and approvals stay human (the guard hook still applies). Env: `SDLC_RUN_MODEL` picks the model, `SDLC_PLUGIN_DIR` the plugin folder, `SDLC_CLAUDE_BIN` the `claude` binary. Runs use the Claude Code login of whoever started `sdlc dashboard`.
 - **Live agents**: subagents running right now, their REQ/task, last action and elapsed time.
 - **Activity**: every engine and agent event, filterable by work item. Updates live over server-sent events.
