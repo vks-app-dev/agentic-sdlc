@@ -136,8 +136,10 @@ def test_project_templates_per_type(repo: Path) -> None:
     own = repo / "specs" / "TEMPLATE-bug.md"
     assert own.exists()
     own.write_text("# {req}: {title}\n\n## Customer impact\n")
-    req = new("Crash", "--type", "bug")
+    req = new("Crash", "--type", "bug", "--format", "long")
     assert (repo / "specs" / f"{req}.md").read_text() == f"# {req}: Crash\n\n## Customer impact\n"
+    text = (repo / "specs" / f"{new('Crash 2', '--type', 'bug')}.md").read_text()  # short: the limit is added
+    assert "under 600 words" in text and text.endswith("## Customer impact\n")
 
 
 def test_dashboard_types_retype_and_metrics(repo: Path) -> None:

@@ -121,21 +121,31 @@ The design and plan templates label the items that need code (`SEC-1:`, `OPS-1:`
 
 ## Models and AI cost
 
-**A model per agent.** The most capable model only where judgement drives quality, and the cheapest where the work
-follows a template or a script:
+**A model per agent, in two profiles.** `models.profile: economy` (the default) keeps Opus for the one decision that
+shapes everything after it; `quality` spends more where judgement drives quality:
 
-| Model | Agents |
-| --- | --- |
-| `opus` | design-architect, design-security-reviewer, dev-pr-reviewer |
-| `haiku` | rel-notes-writer, rel-readiness-checker, rel-deploy-verifier, rel-rollback-rehearser, qa-defect-triager, qa-uat-tester, qa-performance-tester, plan-release-planner, dev-integration-verifier, dev-doc-writer |
-| `sonnet` | every other agent, and the `/sdlc-run` orchestrator |
+| Model | `economy` (default) | `quality` |
+| --- | --- | --- |
+| `opus` | design-architect | design-architect, design-security-reviewer, dev-pr-reviewer |
+| `haiku` | dev-code-reviewer, rel-notes-writer, rel-readiness-checker, rel-deploy-verifier, rel-rollback-rehearser, qa-defect-triager, qa-uat-tester, qa-performance-tester, plan-release-planner, dev-integration-verifier, dev-doc-writer | the same, except dev-code-reviewer (Sonnet) |
+| `sonnet` | every other agent, and the `/sdlc-run` orchestrator | every other agent, and the orchestrator |
+
+**For a stronger review of each task**, put the per-task code reviewer on Sonnet (`models.agents.dev-code-reviewer:
+sonnet`) or use `profile: quality`. On Haiku it reviews a small diff per task; the Sonnet PR reviewer still reads the
+whole change. Failed coder attempts are pure re-spend, so a task is blocked for a person after 2 failed attempts
+(`stages.development.max_attempts`, default 2).
+
+**The orchestrator** (the `/sdlc-run` session) runs on Sonnet. Started from a Claude Code session on Opus, `/sdlc-run`
+says so once and offers to switch (`/model sonnet`, then `/clear`); reply "continue" to keep Opus. At each gate it
+suggests `/clear` before the next stage, so the next stage does not re-read the whole conversation on every turn.
 
 Each agent file declares its model, `sdlc next` returns it per step and the orchestrator passes it to the Agent tool.
 Aliases follow the newest model of each tier. **Set your own in `sdlc.config.yaml` → `models`.** The most specific
-setting wins: `agents` › `stages` › `default` › the built-in default above. A company `max_model` still caps them.
+setting wins: `agents` › `stages` › `default` › the profile's built-in default above. A company `max_model` still caps them.
 
 ```yaml
 models:
+  profile: economy              # economy (default) | quality
   orchestrator: sonnet          # the /sdlc-run session
   default: haiku                # every agent not set below
   stages:                       # requirements | design | planning | development | qa | release
@@ -151,7 +161,28 @@ pricing:                        # optional: your own prices, USD per million tok
 `sdlc models` lists the model each agent will run on and which setting chose it (`--json` for scripts). Unknown
 agent or stage names are rejected when the config loads, with the closest valid name.
 
-**Usage and cost per work item.** When a subagent or the session stops, the plugin hook reads the Claude Code transcript (each message counted once) and records tokens per model, tagged with the work item, task, stage and agent. `sdlc usage [REQ-001]` and the dashboard (an "AI cost" tile, and an "AI usage" table per item by stage and agent) show tokens and an **estimated** cost: tokens × API list prices (Opus 5.5 $4/$20, Sonnet 5.5 $2/$10, Haiku 5.5 $0.10/$0.50 per million input/output tokens, cache reads and writes priced separately; as of 2026-10-06). On a Claude subscription this is API-equivalent cost; usage counts against the plan's limits instead of being billed. Runs started from the dashboard also show the CLI's own reported cost.
+**Short documents (default).** Every later agent re-reads the spec and the design pack, so their length is paid
+again at every stage. `documents.format: short` (the default) uses a short spec and change template (the same
+numbered sections, fewer sub-prompts) and puts a word limit under each document's title, with the same rules in
+CLAUDE.md: refer to other documents by ID instead of copying them, "n/a: <reason>" for what does not apply, tables
+and one-line bullets over prose, and at most 10 open questions, only ones that block approval or change scope.
+
+| Document | Words | Document | Words |
+| --- | --- | --- | --- |
+| spec / change / bug / task | 2,000 / 1,500 / 600 / 300 | plan README, test plan / release plan | 600 / 500 |
+| design README | 1,000 | each QA report, release document | 400 (release notes 300) |
+| data, api, ux, security, operations | 700 each | lld | 1,200 |
+
+`sdlc lint` warns (it does not block) when one of the item's documents is over its limit. `documents.format: long`
+keeps the full templates without limits; `sdlc new "<title>" --format long` chooses it for one work item. The project
+keeps both spec templates (`specs/TEMPLATE.md` and `specs/TEMPLATE.short.md`) and edits either.
+
+```yaml
+documents:
+  format: short                 # short (default) | long
+```
+
+**Usage and cost per work item.** When a subagent or the session stops, the plugin hook reads the Claude Code transcript (each message counted once, and none written before the work item was created) and records tokens per model, tagged with the work item, task, stage and agent. `sdlc usage [REQ-001]` and the dashboard (an "AI cost" tile, and an "AI usage" table per item by stage and agent) show tokens and an **estimated** cost: tokens × API list prices (Opus 5.5 $4/$20, Sonnet 5.5 $2/$10, Haiku 5.5 $0.10/$0.50 per million input/output tokens, cache reads and writes priced separately; as of 2026-10-06). On a Claude subscription this is API-equivalent cost; usage counts against the plan's limits instead of being billed. Runs started from the dashboard also show the CLI's own reported cost.
 
 ## Human-only actions
 

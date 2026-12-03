@@ -161,18 +161,30 @@ WORK_TYPES: dict[str, WorkType] = {w.name: w for w in (
 # Claude Code aliases (opus / sonnet / haiku) so the newest model of each tier is used. Mirrored in each agent's
 # frontmatter (a test keeps them in step) and overridable per repo in sdlc.config.yaml → models.
 MODEL_ALIASES = ("opus", "sonnet", "haiku", "inherit")
-DEEP = ("design-architect", "design-security-reviewer", "dev-pr-reviewer")  # architecture, threats, whole-PR review
+# Two model profiles (sdlc.config.yaml → models.profile). "economy", the default, keeps Opus for the one decision that
+# shapes everything after it (the architecture); "quality" also puts threat modelling and the whole-PR review on
+# Opus and the per-task code review on Sonnet.
+MODEL_PROFILES = ("economy", "quality")
+DEFAULT_MODEL_PROFILE = "economy"
+DEEP = ("design-architect",)  # architecture
+QUALITY_DEEP = ("design-architect", "design-security-reviewer", "dev-pr-reviewer")  # + threats, whole-PR review
 # Haiku where the work follows a template or a script: summarising, collecting evidence, running checks and
 # recording what happened. About 20x cheaper than Sonnet per token.
 LIGHT = ("rel-notes-writer", "rel-readiness-checker", "qa-defect-triager",  # summarising and collecting evidence
          "dev-doc-writer", "dev-integration-verifier", "plan-release-planner",  # docs, scripted checks, templates
          "qa-uat-tester", "qa-performance-tester",  # scripted scenarios, measuring against targets
          "rel-deploy-verifier", "rel-rollback-rehearser")  # health checks and rehearsing written steps
-DEFAULT_ORCHESTRATOR_MODEL = "sonnet"  # the /sdlc-run session: coordination and bookkeeping
+# Economy only: the per-task review of a small diff. The Sonnet PR reviewer still reads the whole change; set
+# models.agents.dev-code-reviewer: sonnet (or models.profile: quality) for a stronger review of each task.
+ECONOMY_LIGHT = ("dev-code-reviewer",)
+DEFAULT_ORCHESTRATOR_MODEL = "sonnet"  # the /sdlc-run session: coordination and bookkeeping, in both profiles
 
 
-def default_model(agent: str) -> str:
-    return "opus" if agent in DEEP else "haiku" if agent in LIGHT else "sonnet"
+def default_model(agent: str, profile: str = DEFAULT_MODEL_PROFILE) -> str:
+    """The built-in model for an agent. The economy profile is what the agents' frontmatter says."""
+    if profile == "quality":
+        return "opus" if agent in QUALITY_DEEP else "haiku" if agent in LIGHT else "sonnet"
+    return "opus" if agent in DEEP else "haiku" if agent in LIGHT + ECONOMY_LIGHT else "sonnet"
 
 
 def _agent_stages() -> dict[str, str]:

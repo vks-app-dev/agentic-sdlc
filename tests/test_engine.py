@@ -103,9 +103,9 @@ def test_parallel_cap_and_dag(repo: Path) -> None:
 def test_task_blocks_after_max_attempts(repo: Path) -> None:
     req = to_development(repo)
     c = cfg(repo)
-    for _ in range(2):
-        state.update_task(repo, req, c, "T1", "start")
-        assert state.update_task(repo, req, c, "T1", "fail") == state.T_FAILED
+    assert c["stages"]["development"]["max_attempts"] == 2  # default: a second failure needs a person
+    state.update_task(repo, req, c, "T1", "start")
+    assert state.update_task(repo, req, c, "T1", "fail") == state.T_FAILED
     state.update_task(repo, req, c, "T1", "start")
     assert state.update_task(repo, req, c, "T1", "fail") == state.T_BLOCKED
     assert state.next_action(repo, c, req)["action"] == "human_needed"

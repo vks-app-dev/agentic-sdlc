@@ -591,7 +591,7 @@ def _task(item: dict[str, Any], task_id: str) -> dict[str, Any]:
 
 
 def update_task(root: Path, req: str, cfg: dict[str, Any], task_id: str, action: str, note: str = "") -> str:
-    max_attempts = cfg["stages"]["development"].get("max_attempts", 3)
+    max_attempts = cfg["stages"]["development"].get("max_attempts", 2)
     with edit(root, req) as item:
         t = _task(item, task_id)
         where = item["current_stage"] if item["current_stage"] in CODE_STAGES else "development"

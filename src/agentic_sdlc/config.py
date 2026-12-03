@@ -6,7 +6,8 @@ from typing import Any
 
 import yaml
 
-from .stages import (AUTONOMY_LEVELS, BY_NAME, DEFAULT_ORCHESTRATOR_MODEL, MODEL_ALIASES, SIZES, STAGE_NAMES,
+from .stages import (AUTONOMY_LEVELS, BY_NAME, DEFAULT_MODEL_PROFILE, DEFAULT_ORCHESTRATOR_MODEL, MODEL_ALIASES,
+                     MODEL_PROFILES, SIZES, STAGE_NAMES,
                      TOGGLEABLE, WORK_TYPES, all_agents, default_model, stage_of_agent)
 
 CONFIG_FILE = "sdlc.config.yaml"
@@ -34,7 +35,7 @@ def default_stages() -> dict[str, dict[str, Any]]:
             "autonomy": "L2",
             "gate": list(st.default_gate),
         }
-    stages["development"].update(parallel_coders=3, tdd=True, max_attempts=3)
+    stages["development"].update(parallel_coders=3, tdd=True, max_attempts=2)
     stages["cicd"]["autonomy"] = "L3"
     stages["cicd"]["enabled"] = False  # the pipeline is set up once per project, not per work item
     stages["monitoring"]["enabled"] = False  # out of scope for now (docs/PARKED.md, P5)
@@ -75,7 +76,8 @@ def _valid_model(m: Any) -> bool:
 
 def agent_model_source(cfg: dict[str, Any], agent: str) -> tuple[str, str]:
     """The model an agent runs on and where it was set. The most specific setting wins:
-    models.agents.<agent> > models.stages.<stage> > models.default > the built-in default for the agent's role;
+    models.agents.<agent> > models.stages.<stage> > models.default > the built-in default for the agent's role in
+    models.profile (economy, the default, or quality);
     the company's max_model then caps it."""
     from .org import effective_model
 
@@ -84,11 +86,15 @@ def agent_model_source(cfg: dict[str, Any], agent: str) -> tuple[str, str]:
     for source, m in ((f"models.agents.{agent}", (models.get("agents") or {}).get(agent)),
                       (f"models.stages.{stage}", (models.get("stages") or {}).get(stage) if stage else None),
                       ("models.default", models.get("default")),
-                      ("built-in", default_model(agent))):
+                      (f"built-in, {model_profile(cfg)}", default_model(agent, model_profile(cfg)))):
         if m:
             capped = effective_model(cfg, m)
             return capped, source if capped == m else f"{source}, capped by max_model"
     raise AssertionError("unreachable")
+
+
+def model_profile(cfg: dict[str, Any]) -> str:
+    return (cfg.get("models") or {}).get("profile") or DEFAULT_MODEL_PROFILE
 
 
 def agent_model(cfg: dict[str, Any], agent: str) -> str:
@@ -127,6 +133,7 @@ def build_config(answers: dict[str, Any]) -> dict[str, Any]:
                          **(answers.get("integrations") or {})},
         "stages": stages,
         "work_types": default_work_types(),
+        "documents": {"format": (answers.get("documents") or {}).get("format") or "short"},
     }
     if answers.get("models"):
         cfg["models"] = answers["models"]
@@ -185,6 +192,11 @@ def validate(cfg: dict[str, Any]) -> None:
     models = cfg.get("models") or {}
     if models.get("orchestrator") and not _valid_model(models["orchestrator"]):
         errors.append(f"models.orchestrator must be one of {', '.join(MODEL_ALIASES)} or a claude-* model id")
+    fmt = (cfg.get("documents") or {}).get("format")
+    if fmt is not None and fmt not in ("short", "long"):
+        errors.append("documents.format must be 'short' or 'long'")
+    if models.get("profile") and models["profile"] not in MODEL_PROFILES:
+        errors.append(f"models.profile must be one of {', '.join(MODEL_PROFILES)}")
     if models.get("default") and not _valid_model(models["default"]):
         errors.append(f"models.default must be one of {', '.join(MODEL_ALIASES)} or a claude-* model id")
     for stage, m in (models.get("stages") or {}).items():

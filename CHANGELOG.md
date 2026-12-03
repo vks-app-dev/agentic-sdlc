@@ -6,6 +6,11 @@ same version; `sdlc doctor` warns when they differ.
 ## [Unreleased]
 
 ### Added
+- Short documents, on by default (`documents.format: short`): a short spec and change template, a word limit under the
+  title of every spec, design, plan, QA and release document, writing rules in CLAUDE.md and each writing agent, and
+  `sdlc lint` warnings above a limit. Long format stays available per repo or per item (`sdlc new --format long`).
+- Model profiles: `models.profile: economy | quality`. Economy is the default (see Changed).
+- `/sdlc-run` in an Opus session says so once and offers to switch to Sonnet; at each gate it suggests `/clear`.
 - Models per stage and for all agents: `sdlc.config.yaml` → `models.default` and `models.stages.<stage>`, next to
   `models.agents.<agent>` (the most specific wins). `sdlc models` shows each agent's model and which setting chose it.
   Unknown agent or stage names in `models` are now rejected, with the closest valid name.
@@ -18,11 +23,17 @@ same version; `sdlc doctor` warns when they differ.
   says what happens; a paused item shows what was kept and which agents were interrupted.
 
 ### Changed
+- Economy models by default: design-security-reviewer and dev-pr-reviewer run on Sonnet (were Opus) and
+  dev-code-reviewer on Haiku (was Sonnet). `models.profile: quality` restores them, or set
+  `models.agents.dev-code-reviewer: sonnet` for a stronger per-task review.
+- A task is blocked for a person after 2 failed coder attempts (was 3; `stages.development.max_attempts`).
 - Cheaper built-in models: seven more agents run on Haiku instead of Sonnet (dev-doc-writer,
   dev-integration-verifier, plan-release-planner, qa-uat-tester, qa-performance-tester, rel-deploy-verifier,
   rel-rollback-rehearser). Set them back with `models.agents` if you prefer Sonnet.
 
 ### Fixed
+- AI cost: the first usage read of a session no longer charges the whole conversation before `sdlc new` to the new
+  work item (only messages written after it was created count).
 - Agents started outside the dashboard (e.g. from a terminal) count as running: the item no longer says "agents
   not running", the Live view shows the orchestrator directing, and their tasks are not reported as abandoned.
 - Design sub-agents the architect decided an item does not need (e.g. the UX designer for an API-only change)

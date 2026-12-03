@@ -58,8 +58,8 @@ def _drop_empty_tables(lines: list[str]) -> list[str]:
 NA = re.compile(r"\bn/a\b\s*[:.\-—]?\s*$", re.I)
 
 
-def _template_headings(root: Path, template_name: str) -> list[str]:
-    text = generate.render(template_name, root, req="REQ", title="T", links="")
+def _template_headings(root: Path, template_name: str, fmt: str | None = None) -> list[str]:
+    text = generate.render(template_name, root, fmt, req="REQ", title="T", links="")
     return [_norm(h) for _, h in HEADING.findall(text)][1:]  # skip the title
 
 
@@ -107,11 +107,12 @@ def spec_lint(root: Path, req: str, wtype: str, template_name: str) -> dict[str,
     text = p.read_text()
     text = text.split("\n## Earlier notes", 1)[0]  # a retyped item keeps its old spec below this line
     errors, warnings = [], []
-    template_text = COMMENT.sub("", generate.render(template_name, root, req=req, title="T", links=""))
+    fmt = generate.doc_format(root, req)
+    template_text = COMMENT.sub("", generate.render(template_name, root, fmt, req=req, title="T", links=""))
     template_lines = {ln.strip() for ln in template_text.splitlines()
                       if ln.strip() and not ln.startswith("#") and not ln.strip().startswith("|")}
     have = {_norm(h) for _, h, _ in _sections(text)}
-    for h in _template_headings(root, template_name):
+    for h in _template_headings(root, template_name, fmt):
         if h not in have:
             errors.append(f"missing section: {h}")
     sections = _sections(text)
@@ -144,6 +145,9 @@ def spec_lint(root: Path, req: str, wtype: str, template_name: str) -> dict[str,
     blocking = len(re.findall(r"^\s*-\s+\[ \]\s+\*\*Q\d+[^*]*(?<!non-)(?<!non )\bblocking\b[^*]*\*\*", text, re.M | re.I))
     if blocking:
         warnings.append(f"{blocking} blocking open question(s) waiting for an answer")
+    if fmt == "short":
+        warnings += [f"{d['file']}: {d['words']:,} words, over the short-format limit of {d['limit']:,}"
+                     for d in doc_lengths(root, req, template_name) if d["over"]]
     return {"ok": not errors, "errors": errors, "warnings": warnings, "acceptance_criteria": len(acs),
             "must": sum(a["priority"] == "must" for a in acs)}
 
@@ -151,6 +155,27 @@ def spec_lint(root: Path, req: str, wtype: str, template_name: str) -> dict[str,
 # ---- plan coverage ----
 
 DESIGN_IDS = re.compile(r"\b((?:SEC|OPS|TEST|REL)-\d+)\b")
+
+
+def _words(text: str) -> int:
+    return len(COMMENT.sub("", text).split())
+
+
+def doc_lengths(root: Path, req: str, spec_template: str = "spec.md") -> list[dict[str, Any]]:
+    """Words in each of the item's documents against its short-format limit (generate.WORD_LIMITS)."""
+    docs = [(root / "specs" / f"{req}.md", spec_template)]
+    for folder, prefix in (("design", "design"), ("plan", "plan"), ("qa", "qa"), ("release", "release")):
+        d = root / "docs" / folder / req
+        if d.is_dir():
+            docs += [(p, f"{prefix}/{p.name}") for p in sorted(d.glob("*.md"))]
+    out = []
+    for p, name in docs:
+        limit = generate.WORD_LIMITS.get(name)
+        if limit and p.is_file():
+            text = p.read_text().split("\n## Earlier notes", 1)[0]
+            words = _words(text)
+            out.append({"file": str(p.relative_to(root)), "words": words, "limit": limit, "over": words > limit})
+    return out
 
 
 def defined_ids(root: Path, req: str) -> dict[str, str]:

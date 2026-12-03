@@ -274,11 +274,27 @@
         }
       }
     },
+    "documents": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": ["short", "long"],
+          "description": "short (default): short spec template and a word limit per document, because every later agent re-reads them; long: the full templates, no limits. `sdlc new --format` overrides it per work item"
+        }
+      }
+    },
     "models": {
       "type": "object",
       "properties": {
+        "profile": {
+          "type": "string",
+          "enum": ["economy", "quality"],
+          "description": "Built-in models: economy (default; Opus only for the architect, Haiku for per-task code review) or quality (Opus also for security and PR review, Sonnet for code review)"
+        },
         "orchestrator": {
-          "type": "string"
+          "type": "string",
+          "description": "Model of the /sdlc-run session that directs the agents (default sonnet)"
         },
         "default": {
           "type": "string",

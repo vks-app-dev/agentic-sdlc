@@ -75,9 +75,15 @@ def _links_text(links: list[dict[str, str]]) -> str:
 
 
 def new_work(root: Path, cfg: dict[str, Any], title: str, wtype: str, links: list[dict[str, str]],
-             request: str = "", by: str = "") -> dict[str, Any]:
-    """A new work item and its spec. Used by the CLI and the dashboard (`request`: the words it was asked in)."""
+             request: str = "", by: str = "", fmt: str | None = None) -> dict[str, Any]:
+    """A new work item and its spec. Used by the CLI and the dashboard (`request`: the words it was asked in;
+    `fmt`: short or long documents for this item, else documents.format in sdlc.config.yaml)."""
     item = state.new_item(root, cfg, title, wtype, links)
+    if fmt:
+        if fmt not in generate.FORMATS:
+            raise state.StateError(f"Unknown format '{fmt}'. Valid: {', '.join(generate.FORMATS)}")
+        with state.edit(root, item["id"]) as it:
+            it["format"] = fmt
     generate.ensure_templates(root, cfg)  # repos set up earlier get new templates and product docs
     wt = config.work_type(cfg, wtype)
     spec = generate.new_spec(root, item["id"], title, wt["template"], _links_text(links))
@@ -95,7 +101,7 @@ def cmd_new(a: argparse.Namespace) -> None:
     root, cfg = _ctx()
     links = ([{"rel": "updates", "req": r} for r in a.updates] + [{"rel": "fixes", "req": r} for r in a.fixes]
              + [{"rel": "blocked_by", "req": r} for r in a.blocked_by])
-    _out(new_work(root, cfg, a.title, a.type, links))
+    _out(new_work(root, cfg, a.title, a.type, links, fmt=a.format))
 
 
 def cmd_depends(a: argparse.Namespace) -> None:
@@ -1054,6 +1060,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--fixes", action="append", default=[], metavar="REQ", help="work item whose behaviour this bug breaks")
     s.add_argument("--blocked-by", action="append", default=[], metavar="REQ",
                    help="work item that must finish Development before this one starts it")
+    s.add_argument("--format", choices=["short", "long"],
+                   help="short documents with word limits, or long ones "
+                        "(default: documents.format in sdlc.config.yaml)")
     s.set_defaults(fn=cmd_new)
 
     s = sub.add_parser("depends", help="record that a work item waits for another before Development")

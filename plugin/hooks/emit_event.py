@@ -94,9 +94,19 @@ class RunDir:
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 
-def read_usage(path: Path, start: int = 0, seen: set | None = None) -> tuple[dict, int]:
-    """Tokens per model in a transcript from byte `start`, each message once. Returns (per_model, end_offset)."""
+def _when(ts: str | None) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def read_usage(path: Path, start: int = 0, seen: set | None = None, since: str | None = None) -> tuple[dict, int]:
+    """Tokens per model in a transcript from byte `start`, each message once, skipping messages written before
+    `since` (an ISO time). Returns (per_model, end_offset)."""
     per_model: dict = {}
+    cutoff = _when(since) if since else None
     seen = seen if seen is not None else set()
     with open(path, "rb") as f:
         f.seek(start)
@@ -110,6 +120,9 @@ def read_usage(path: Path, start: int = 0, seen: set | None = None) -> tuple[dic
         msg = d.get("message") if d.get("type") == "assistant" else None
         if not isinstance(msg, dict) or not msg.get("usage") or msg.get("id") in seen:
             continue
+        when = _when(d.get("timestamp")) if cutoff else None
+        if cutoff and when and when < cutoff:
+            continue  # e.g. a long conversation before the work item existed: not this item's cost
         seen.add(msg.get("id"))
         u, m = msg["usage"], msg.get("model") or "unknown"
         tot = per_model.setdefault(m, {k: 0 for k in USAGE_KEYS} | {"messages": 0})
@@ -130,8 +143,18 @@ def subagent_transcript(hook: dict) -> Path | None:
     return cand if cand.exists() else None
 
 
-def main_usage_delta(run: "RunDir", transcript: Path) -> dict:
-    """Usage added to the main transcript since the last Stop (offset and seen ids kept in .sdlc/run)."""
+def item_created(run: "RunDir", req: str | None) -> str | None:
+    """When the work item was created: usage written before that belongs to other work."""
+    try:
+        return json.loads((run.dir.parent / "state" / f"{req}.json").read_text()).get("created") if req else None
+    except (OSError, ValueError):
+        return None
+
+
+def main_usage_delta(run: "RunDir", transcript: Path, since: str | None = None) -> dict:
+    """Usage added to the main transcript since the last Stop (offset and seen ids kept in .sdlc/run). The first time
+    a transcript is read, messages older than `since` (the item's creation) are skipped, so a session that did other
+    work before `sdlc new` does not charge it to this item."""
     state_file = run.dir / "usage-offsets.json"
     with open(state_file, "a+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
@@ -141,7 +164,7 @@ def main_usage_delta(run: "RunDir", transcript: Path) -> dict:
         key = str(transcript)
         entry = st.get(key, {"offset": 0, "seen": []})
         seen = set(entry["seen"])
-        per_model, end = read_usage(transcript, entry["offset"], seen)
+        per_model, end = read_usage(transcript, entry["offset"], seen, since)
         st[key] = {"offset": end, "seen": list(seen)[-2000:]}
         f.seek(0)
         f.truncate()
@@ -218,8 +241,9 @@ def build(hook: dict, run: RunDir, root: Path) -> dict | None:
     if name == "Stop":
         ev.update(event="session_idle", agent="orchestrator", status="idle", **ref)
         path = Path(hook["transcript_path"]) if hook.get("transcript_path") else None
+        since = item_created(run, ref.get("req"))
         usage = usage_events({"session": ev["session"], "agent": "orchestrator", "stage": stage, **ref},
-                             main_usage_delta(run, path)) if path and path.exists() and ref.get("req") else []
+                             main_usage_delta(run, path, since)) if path and path.exists() and ref.get("req") else []
         return [ev, *usage]
     return None
 

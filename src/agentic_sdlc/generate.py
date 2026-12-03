@@ -20,7 +20,9 @@ PROJECT_TEMPLATES = {"spec.md": "specs/TEMPLATE.md", "change.md": "specs/TEMPLAT
                         for n in ("README", "data", "api", "ux", "lld", "security", "operations")},
                      **{f"plan/{n}.md": f"docs/plan/TEMPLATE/{n}.md" for n in ("README", "test-plan", "release-plan")},
                      **{f"qa/{n}.md": f"docs/qa/TEMPLATE/{n}.md"
-                        for n in ("functional", "security", "exploratory", "uat", "ui", "performance")}}
+                        for n in ("functional", "security", "exploratory", "uat", "ui", "performance")},
+                     # Short-format variants (documents.format: short); other documents use the same template in both.
+                     "short/spec.md": "specs/TEMPLATE.short.md", "short/change.md": "specs/TEMPLATE-change.short.md"}
 # Product-wide documents every work item reads and adds to (stakeholders, personas, data, integrations, obligations).
 PRODUCT_DOCS = {**{f"product/{n}.md": f"docs/product/{n}.md" for n in ("overview", "data", "integrations", "compliance")},
                 "architecture/overview.md": "docs/architecture/overview.md",
@@ -37,12 +39,64 @@ def template(name: str) -> str:
     return resources.files("agentic_sdlc").joinpath("templates", name).read_text()
 
 
-def render(template_name: str, root: Path | None = None, **values: str) -> str:
-    """Fill a template. The project's own copy wins over the packaged default when it exists."""
-    own = root / PROJECT_TEMPLATES[template_name] if root and template_name in PROJECT_TEMPLATES else None
-    text = own.read_text() if own and own.is_file() else template(template_name)
+# ---- Document format: short (default) or long ----
+FORMATS = ("short", "long")
+DEFAULT_FORMAT = "short"
+# Word limit per document in the short format. Every later agent reads these documents, so their length is paid
+# again at every stage. Long format has no limit.
+WORD_LIMITS = {"spec.md": 2000, "change.md": 1500, "bug.md": 600, "task.md": 300,
+               "design/README.md": 1000, "design/lld.md": 1200,
+               **{f"design/{n}.md": 700 for n in ("data", "api", "ux", "security", "operations")},
+               "plan/README.md": 600, "plan/test-plan.md": 600, "plan/release-plan.md": 500,
+               **{f"qa/{n}.md": 400 for n in ("functional", "security", "exploratory", "uat", "ui", "performance")},
+               **{f"release/{n}.md": 400 for n in ("readiness", "rollback", "verification")},
+               "release/release-notes.md": 300}
+SHORT_RULES = ("Refer to other documents by ID (AC-3, BR-2, Q4, a file path) instead of copying them. "
+               "A section that does not apply gets one line: \"n/a: <reason>\". Prefer tables and one-line bullets "
+               "to prose. Ask only questions that block approval or change scope.")
+
+
+def doc_format(root: Path | None, req: str | None = None) -> str:
+    """The work item's format (`sdlc new --format`), else sdlc.config.yaml → documents.format, else short."""
+    if root is None:
+        return DEFAULT_FORMAT
+    from . import config, state
+
+    if req:
+        try:
+            fmt = state.load(root, req).get("format")
+        except Exception:  # noqa: BLE001 - no item yet (e.g. while it is being created)
+            fmt = None
+        if fmt in FORMATS:
+            return fmt
+    try:
+        fmt = (config.load(root).get("documents") or {}).get("format")
+    except Exception:  # noqa: BLE001 - no config: a bare folder, as in some tests
+        fmt = None
+    return fmt if fmt in FORMATS else DEFAULT_FORMAT
+
+
+def _has_template(name: str, root: Path | None) -> bool:
+    if root and name in PROJECT_TEMPLATES and (root / PROJECT_TEMPLATES[name]).is_file():
+        return True
+    if ORG_TEMPLATES and (ORG_TEMPLATES / name).is_file():
+        return True
+    return resources.files("agentic_sdlc").joinpath("templates", name).is_file()
+
+
+def render(template_name: str, root: Path | None = None, fmt: str | None = None, **values: str) -> str:
+    """Fill a template. The project's own copy wins over the packaged default when it exists. With fmt "short", the
+    short variant is used where there is one, and the document gets its word limit under the title."""
+    short = f"short/{template_name}"
+    name = short if fmt == "short" and _has_template(short, root) else template_name
+    own = root / PROJECT_TEMPLATES[name] if root and name in PROJECT_TEMPLATES else None
+    text = own.read_text() if own and own.is_file() else template(name)
     for k, v in values.items():
         text = text.replace("{" + k + "}", v)
+    if fmt == "short" and template_name in WORD_LIMITS:
+        title, _, rest = text.partition("\n")
+        text = (f"{title}\n\n<!-- Format: short. Keep this document under {WORD_LIMITS[template_name]:,} words. "
+                f"{SHORT_RULES} -->\n{rest}")
     return text
 
 
@@ -64,8 +118,14 @@ def claude_section(cfg: dict[str, Any], root: Path | None = None) -> str:
     from . import standards
 
     std = standards.claude_lines(root, cfg) if root else "- see `sdlc standards`"
+    if ((cfg.get("documents") or {}).get("format") or DEFAULT_FORMAT) == "short":
+        docs = ("- Documents are short: each one states its word limit under the title (`sdlc lint` warns above it). "
+                + SHORT_RULES)
+    else:
+        docs = "- Documents use the long format: fill every section of the template in full."
     return render("claude_section.md", name=proj["name"], type=proj["type"], compliance=compliance,
-                  stack=stack_desc, commands=cmd_lines, existing_rules=existing, standards=std).rstrip() + "\n"
+                  stack=stack_desc, commands=cmd_lines, existing_rules=existing, standards=std,
+                  documents=docs).rstrip() + "\n"
 
 
 def write_claude_md(root: Path, cfg: dict[str, Any]) -> str:
@@ -145,7 +205,7 @@ def new_spec(root: Path, req: str, title: str, template_name: str = "spec.md", l
     p = root / "specs" / f"{req}.md"
     if not p.exists():
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(render(template_name, root, req=req, title=title, links=links or "none"))
+        p.write_text(render(template_name, root, doc_format(root, req), req=req, title=title, links=links or "none"))
     return p
 
 
@@ -159,7 +219,7 @@ def new_plan_pack(root: Path, req: str, title: str) -> list[Path]:
         p = root / "docs" / "plan" / req / f"{n}.md"
         if not p.exists():
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(render(f"plan/{n}.md", root, req=req, title=title))
+            p.write_text(render(f"plan/{n}.md", root, doc_format(root, req), req=req, title=title))
         out.append(p)
     return out
 
@@ -168,7 +228,7 @@ def retemplate_spec(root: Path, req: str, title: str, template_name: str, links:
     """After a retype: the new type's template on top, the old spec kept below it for the agents to use."""
     p = root / "specs" / f"{req}.md"
     old = p.read_text() if p.exists() else ""
-    p.write_text(render(template_name, root, req=req, title=title, links=links or "none")
+    p.write_text(render(template_name, root, doc_format(root, req), req=req, title=title, links=links or "none")
                  + (f"\n## Earlier notes (written when this was a {old_type})\n\n{old}" if old.strip() else ""))
     return p
 

@@ -17,14 +17,38 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_feature_spec_covers_the_eight_areas(repo: Path) -> None:
-    assert main(["new", "Refunds"]) == 0
+    assert main(["new", "Refunds", "--format", "long"]) == 0
     spec = (repo / "specs" / "REQ-001.md").read_text()
+    assert "word" not in spec.split("\n## 1.")[0]  # long format: no limit
     for heading in ("## 1. Business context", "### Objectives and success metrics", "### Stakeholders",
                     "## 2. Users and functional requirements", "### Users and roles", "### Business rules",
                     "### Acceptance criteria", "## 3. Non-functional requirements", "## 4. Process and user experience",
                     "## 5. Data and integrations", "## 6. Security, privacy and compliance",
                     "## 7. Testing and acceptance", "## 8. Delivery", "## Open questions", "## Resolved decisions"):
         assert heading in spec, heading
+
+
+def test_short_format_is_the_default_with_word_limits(repo: Path, capsys: pytest.CaptureFixture) -> None:
+    from agentic_sdlc import config, generate, validate
+
+    assert config.load(repo).get("documents", {}).get("format", "short") == "short"
+    assert main(["new", "Refunds"]) == 0
+    spec = (repo / "specs" / "REQ-001.md").read_text()
+    assert "Keep this document under 2,000 words" in spec and "### Objectives and success metrics" not in spec
+    for heading in ("## 1. Business context", "### Acceptance criteria", "## 3. Non-functional requirements",
+                    "## 5. Data and integrations", "## 6. Security, privacy and compliance", "## 8. Delivery",
+                    "## Open questions", "## Resolved decisions"):
+        assert heading in spec, heading  # agents and lint still find the numbered sections
+    assert (repo / "specs" / "TEMPLATE.short.md").exists() and (repo / "specs" / "TEMPLATE.md").exists()
+    assert "under 1,000 words" in generate.render("design/README.md", repo, "short", req="REQ-001", title="x")
+    assert "words" not in generate.render("design/README.md", repo, "long", req="REQ-001", title="x")
+    (repo / "specs" / "REQ-001.md").write_text(spec + "\nword " * 2100)
+    lint = validate.spec_lint(repo, "REQ-001", "feature", "spec.md")
+    assert any("over the short-format limit of 2,000" in w for w in lint["warnings"])
+    c = config.load(repo)
+    with pytest.raises(config.ConfigError, match="documents.format"):
+        config.validate({**c, "documents": {"format": "tiny"}})
+    capsys.readouterr()
 
 
 def test_product_docs_created_once_with_compliance_seeded(repo: Path) -> None:

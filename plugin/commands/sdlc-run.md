@@ -12,6 +12,8 @@ Full arguments: `$ARGUMENTS`.
 - **`--auto` present (started from the dashboard, nobody can answer you):** never ask a question or wait for a reply. Make the reasonable default choice and say which one in one line. When something truly needs a human (a non-SDLC uncommitted file, a blocked task, a failing command you cannot fix), stop: run `sdlc event human_needed --req $0 --detail "<what the human must do, in one sentence>"` and end with that same sentence.
 - **No `--auto` (interactive):** you may ask the developer when a real decision is needed.
 
+**Model check (interactive only).** Orchestration is coordination and bookkeeping, so it runs on Sonnet by default (`models.orchestrator`). If you are running on an Opus model and `--auto` is absent, before the loop say in one line: "This session runs on Opus: better judgement, several times the cost of Sonnet for every turn of this run. To save, run `/model sonnet`, then `/clear` and `/sdlc-run $0` again; or reply 'continue' to keep Opus." and wait for the answer. Ask once per session. With `--auto`, skip this: the dashboard already uses the configured model.
+
 Routine housekeeping is never a question in either mode: committing SDLC files, creating the work-item branch and cleaning up merged worktrees are part of the playbook.
 
 ## The loop
@@ -137,5 +139,6 @@ When you stop at `await_gate`, show the developer a short gate card:
 - For QA: the test report `docs/qa/<REQ>/summary.md`, each verdict, open defects by severity, and which non-blocking defects need their decision (defer, accept, or fix now).
 - What was produced (paths) and the 3-5 things they must check (e.g. blocking open questions, success metrics, sensitive data and compliance obligations, the recommended design option and security verdict, the task waves, dependencies, top risks and rollback trigger, the merged diff summary and ACs without tests).
 - How to decide: `/sdlc-approve <REQ> [comment]` or `/sdlc-reject <REQ> <what to change>`, then `/sdlc-run <REQ>` to continue.
+- Cost tip (interactive only, one line): run `/clear` before the next `/sdlc-run`. The agents work from files, so nothing is lost, and the next stage does not pay to re-read this conversation on every turn.
 
 Keep progress messages to one line per agent dispatched or finished.

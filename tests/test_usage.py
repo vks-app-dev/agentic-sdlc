@@ -86,6 +86,25 @@ def test_hook_counts_only_new_session_usage_at_each_stop(tmp_path: Path) -> None
     assert {(e["agent"], e["req"], e["stage"]) for e in u} == {("orchestrator", "REQ-003", "design")}
 
 
+def test_hook_skips_session_usage_from_before_the_item_existed(tmp_path: Path) -> None:
+    (tmp_path / "sdlc.config.yaml").write_text("version: 1\n")
+    (tmp_path / ".sdlc" / "run").mkdir(parents=True)
+    (tmp_path / ".sdlc" / "state").mkdir(parents=True)
+    (tmp_path / ".sdlc" / "run" / "active.json").write_text(json.dumps({"req": "REQ-003", "stage": "requirements"}))
+    (tmp_path / ".sdlc" / "state" / "REQ-003.json").write_text(json.dumps({"created": "2026-12-02T16:55:19+00:00"}))
+    t = tmp_path / "main.jsonl"
+
+    def at(line: str, ts: str) -> str:
+        return json.dumps({**json.loads(line), "timestamp": ts})
+
+    # a long conversation about other things, then `sdlc new` and the first run in the same session
+    t.write_text(at(msg("old", "claude-opus-5-5", 900, 450_000, cr=80_000_000), "2026-12-02T15:00:00.000Z") + "\n"
+                 + at(msg("new", "claude-opus-5-5", 8, 1_693), "2026-12-02T16:58:20.000Z") + "\n")
+    fire(tmp_path, {"hook_event_name": "Stop", "transcript_path": str(t)})
+    u = [e for e in lines(tmp_path) if e["event"] == "usage"]
+    assert [(e["input_tokens"], e["output_tokens"]) for e in u] == [(8, 1_693)]
+
+
 def test_every_agent_file_declares_its_default_model() -> None:
     for p in (Path(__file__).parents[1] / "plugin" / "agents").glob("*.md"):
         text = p.read_text()
@@ -142,7 +161,14 @@ def test_models_default_stage_and_agent_precedence(repo: Path, capsys: pytest.Ca
     assert config.agent_model_source(c, "dev-coder") == ("sonnet", "models.stages.development")
     assert config.agent_model_source(c, "dev-doc-writer") == ("haiku", "models.agents.dev-doc-writer")
     assert config.agent_model_source(c, "design-architect") == ("opus", "models.agents.design-architect")
-    assert config.agent_model_source({}, "qa-uat-tester") == ("haiku", "built-in")
+    assert config.agent_model_source({}, "qa-uat-tester") == ("haiku", "built-in, economy")
+    assert config.agent_model_source({}, "dev-code-reviewer") == ("haiku", "built-in, economy")
+    assert config.agent_model_source({}, "dev-pr-reviewer") == ("sonnet", "built-in, economy")
+    quality = {"models": {"profile": "quality"}}
+    assert config.agent_model_source(quality, "dev-code-reviewer") == ("sonnet", "built-in, quality")
+    assert config.agent_model(quality, "dev-pr-reviewer") == "opus"
+    assert config.agent_model(quality, "design-security-reviewer") == "opus"
+    assert config.orchestrator_model(quality) == "sonnet"
     capsys.readouterr()
     assert main(["models", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
@@ -151,5 +177,7 @@ def test_models_default_stage_and_agent_precedence(repo: Path, capsys: pytest.Ca
         config.validate({**c, "models": {"agents": {"dev-doc-writr": "haiku"}}})
     with pytest.raises(config.ConfigError, match="models.stages.qa-stage: unknown stage"):
         config.validate({**c, "models": {"stages": {"qa-stage": "haiku"}}})
+    with pytest.raises(config.ConfigError, match="models.profile"):
+        config.validate({**c, "models": {"profile": "cheap"}})
     with pytest.raises(config.ConfigError, match="models.default"):
         config.validate({**c, "models": {"default": "gpt-5"}})

@@ -40,7 +40,7 @@ def new_pack(root: Path, req: str, title: str) -> Path:
     p = pack_dir(root, req) / "README.md"
     if not p.exists() and not (root / legacy_adr(req)).exists():
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(generate.render("design/README.md", root, req=req, title=title))
+        p.write_text(generate.render("design/README.md", root, generate.doc_format(root, req), req=req, title=title))
     return p if p.exists() else root / legacy_adr(req)
 
 
@@ -50,7 +50,7 @@ def workstream(root: Path, req: str, title: str, name: str) -> Path:
     p = pack_dir(root, req) / f"{name}.md"
     if not p.exists():
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(generate.render(f"design/{name}.md", root, req=req, title=title))
+        p.write_text(generate.render(f"design/{name}.md", root, generate.doc_format(root, req), req=req, title=title))
     return p
 
 

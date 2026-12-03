@@ -172,7 +172,8 @@ def new_pack(root: Path, req: str, title: str) -> list[Path]:
         p = pack(root, req) / f"{name}.md"
         if not p.exists():
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(generate.render(f"release/{name}.md", root, req=req, title=title))
+            fmt = generate.doc_format(root, req)
+            p.write_text(generate.render(f"release/{name}.md", root, fmt, req=req, title=title))
         out.append(p)
     return out
 
