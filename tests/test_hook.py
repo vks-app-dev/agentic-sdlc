@@ -100,6 +100,11 @@ def test_guard_allows_normal_work() -> None:
     assert guard("Bash", {"command": "sdlc size REQ-004 S"}) is None
     assert guard("Bash", {"command": "gh pr view 12 --json files"}) is None
     assert guard("Bash", {"command": "gh pr diff 12"}) is None
+    for cmd in ("gh run list --limit 1", "gh run watch 123 --exit-status", "gh run view 123 --log-failed",
+                "gh release list", "gh release view v0.9.0"):
+        assert guard("Bash", {"command": cmd}) is None, cmd
+    for cmd in ("gh run rerun 123", "gh release delete v0.9.0 -y", "gh release edit v0.9.0 --draft"):
+        assert guard("Bash", {"command": cmd}) == "deny", cmd
     assert guard("Bash", {"command": "sdlc pr REQ-001"}) is None
     assert guard("Bash", {"command": "git log --grep push"}) is None
     assert guard("Write", {"file_path": "/repo/.sdlc/plans/REQ-001.json"}) is None
@@ -130,3 +135,20 @@ def test_guard_keeps_production_human_only(tmp_path: Path) -> None:
     for cmd in ("sdlc deploy REQ-001 staging", "sdlc smoke REQ-001 dev", "kubectl get pods -n production",
                 "helm upgrade api ./chart -f values-staging.yaml", "grep -r production docs/"):
         assert g(cmd) is None, cmd
+
+
+def test_guard_allows_release_create_only_outside_sdlc_repos(tmp_path: Path) -> None:
+    def g(cwd: Path, cmd: str) -> str | None:
+        r = subprocess.run([sys.executable, str(GUARD)], text=True, capture_output=True, timeout=10, input=json.dumps(
+            {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": cmd}}))
+        return json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] if r.stdout.strip() else None
+
+    cmd = 'gh release create v1.0.0 --title "v1.0.0" --notes-file notes.md'
+    plain, managed = tmp_path / "plain", tmp_path / "managed"
+    plain.mkdir()
+    managed.mkdir()
+    (managed / "sdlc.config.yaml").write_text("version: 1\n")
+    assert g(plain, cmd) is None
+    assert g(managed, cmd) == "deny"
+    assert g(managed, "gh release view v1.0.0") is None
+    assert g(plain, "gh release create v1 && gh pr merge 3") == "deny"

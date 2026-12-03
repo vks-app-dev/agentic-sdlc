@@ -5,6 +5,11 @@ same version; `sdlc doctor` warns when they differ.
 
 ## [Unreleased]
 
+### Changed
+- The guard hook allows read-only `gh run list|view|watch` and `gh release list|view`, so agents can follow CI. In a
+  repo without `sdlc.config.yaml` (not managed by Agentic SDLC) it also allows `gh release create`; in a managed repo
+  publishing a release stays with a person, because a release often triggers a production deploy.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added

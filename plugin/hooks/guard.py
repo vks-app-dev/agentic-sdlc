@@ -9,8 +9,10 @@ Denies, for any model-initiated tool call:
   - anything that deploys to production: `sdlc deployed`, `sdlc deploy|smoke <REQ> <production env>`, the
     configured production deploy/rollback commands (.sdlc/run/guard.json), and deploy tools pointed at prod.
     Agents deploy only to dev and staging; production is always deployed by a person.
-  - `git push` and `gh` (except read-only `gh pr view|diff|checks|list`): code reaches GitHub only through
-    `sdlc pr`, reviews through `sdlc pr-review`/`pr-reply`; approving and merging PRs are human
+  - `git push` and `gh` (except read-only `gh pr view|diff|checks|list`, `gh run list|view|watch` and
+    `gh release list|view`): code reaches GitHub only through `sdlc pr`, reviews through `sdlc pr-review`/`pr-reply`;
+    approving and merging PRs are human. `gh release create` is allowed only outside an Agentic SDLC repo (no
+    sdlc.config.yaml), since publishing a release often triggers a production deploy.
 Stdlib only; always exits 0 and allows anything it does not recognise.
 """
 
@@ -34,10 +36,19 @@ RULES = [
      "Force-push is not allowed by Agentic SDLC."),
     (re.compile(r"(^|[\s;&|(])git\s+push\b"),
      "Pushing is done by `sdlc pr <REQ>` (work-item branches only). Run that instead."),
-    (re.compile(r"(^|[\s;&|(])gh\s+(?!pr\s+(view|diff|checks|list)\b)\S+"),
-     "Use `sdlc pr`, `sdlc pr-comments`, `sdlc pr-review` and `sdlc pr-reply`. Approving and merging a pull request "
-     "is a human decision."),
 ]
+GH_READ_ONLY = r"pr\s+(view|diff|checks|list)|run\s+(list|view|watch)|release\s+(list|view)"
+GH_REASON = ("Use `sdlc pr`, `sdlc pr-comments`, `sdlc pr-review` and `sdlc pr-reply`. Approving and merging a pull "
+             "request is a human decision.")
+GH_RELEASE_REASON = ("Publishing a GitHub release can deploy to production, which a person does. Give the user the "
+                     "`gh release create` command instead.")
+
+
+def gh_rule(cmd: str, managed: bool) -> str | None:
+    allowed = GH_READ_ONLY if managed else GH_READ_ONLY + r"|release\s+create"
+    if re.search(rf"(^|[\s;&|(])gh\s+(?!({allowed})\b)\S+", cmd):
+        return GH_RELEASE_REASON if re.search(r"(^|[\s;&|(])gh\s+release\s+create\b", cmd) else GH_REASON
+    return None
 STATE_PATH = re.compile(r"(^|/)\.sdlc/state/")
 PROD_WORDS = r"(prod|production|live)"
 DEPLOY_TOOL = re.compile(
@@ -96,6 +107,8 @@ def main() -> None:
         for pattern, reason in RULES:
             if pattern.search(cmd):
                 return deny(reason)
+        if reason := gh_rule(cmd, _root(hook.get("cwd", "")) is not None):
+            return deny(reason)
     elif tool in ("Write", "Edit", "MultiEdit"):
         if STATE_PATH.search(inp.get("file_path", "")):
             return deny("Work item state is changed only through the `sdlc` CLI, never edited by hand.")
