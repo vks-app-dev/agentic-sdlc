@@ -118,7 +118,7 @@ export default function App() {
         </span>
       </header>
 
-      {view === "settings" ? <Settings /> : view === "library" ? <Library openFile={setFile} openSettings={() => show("settings")} /> : view === "home" ? <Home openItem={openItem} refresh={refresh} /> : <>
+      {view === "settings" ? <Settings openFile={setFile} openLibrary={() => show("library")} /> : view === "library" ? <Library openFile={setFile} openSettings={() => show("settings")} /> : view === "home" ? <Home openItem={openItem} refresh={refresh} /> : <>
       <Kpis items={items} metrics={metrics} live={live} />
 
       <div className="grid">

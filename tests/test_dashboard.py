@@ -322,6 +322,11 @@ def test_settings_page_reads_and_saves_format_and_models(repo: Path, client: Tes
     assert (coder["model"], coder["source"], coder["builtin"]) == ("sonnet", "built-in, economy", "sonnet")
     assert s["profile"]["name"] == "economy" and next(a for a in s["agents"] if a["agent"] == "design-security-reviewer")["profiles"] == {"economy": "sonnet", "quality": "opus"}
     assert s["prices"]["haiku"]["input"] < s["prices"]["sonnet"]["input"]
+    docs = {d["name"]: d for d in s["documents"]["list"]}
+    assert docs["spec.md"]["short"] == {"template": "specs/TEMPLATE.short.md", "own_template": True, "words": 2000}
+    assert docs["spec.md"]["long"]["template"] == "specs/TEMPLATE.md" and docs["spec.md"]["long"]["words"] is None
+    assert docs["design/api.md"]["short"]["template"] == docs["design/api.md"]["long"]["template"]
+    assert all((repo / d[f]["template"]).is_file() for d in docs.values() for f in ("short", "long"))
 
     r = client.put("/api/settings", json={"documents_format": "long",
                                           "models": {"profile": "quality", "default": "haiku", "stages": {"development": "sonnet", "qa": ""},

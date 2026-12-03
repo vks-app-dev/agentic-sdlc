@@ -27,13 +27,14 @@ const sourceText = (s: string) =>
         : `built-in (${s.replace(/^built-in,?\s*/, "") || "profile"})`;
 
 /** Document format and the model each agent runs on, saved to sdlc.config.yaml. */
-export function Settings() {
+export function Settings({ openFile, openLibrary }: { openFile: (path: string) => void; openLibrary: () => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [format, setFormat] = useState<DocFormat>("short");
   const [models, setModels] = useState<ModelSettings | null>(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [docsFor, setDocsFor] = useState<DocFormat | null>(null);
 
   const take = (d: Data) => {
     setData(d);
@@ -114,10 +115,44 @@ export function Settings() {
             <label key={f} className={`set-option ${format === f ? "on" : ""}`}>
               <input type="radio" name="format" checked={format === f} onChange={() => setFormat(f)} />
               <span><b>{FORMAT_TEXT[f].title}</b>{f === "short" && <span className="muted small"> · default</span>}
-                <span className="muted small set-option-text">{FORMAT_TEXT[f].text}</span></span>
+                <span className="muted small set-option-text">{FORMAT_TEXT[f].text}</span>
+                <button className="link small set-docs-link" aria-expanded={docsFor === f}
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); setDocsFor(docsFor === f ? null : f); }}>
+                  {docsFor === f ? "Hide documents" : `View the ${data.documents.list.length} documents ›`}
+                </button></span>
             </label>
           ))}
         </div>
+        {docsFor && (
+          <div className="panel lib-table set-docs">
+            <div className="lib-group set-docs-head">
+              <span>{FORMAT_TEXT[docsFor].title} documents: what agents write for each work item, and the template each starts from</span>
+              <span className="spacer" />
+              <button className="link small" onClick={() => setDocsFor(null)}>Close</button>
+            </div>
+            {data.documents.list.map((d) => {
+              const v = d[docsFor];
+              return (
+                <div key={d.name} className="set-doc-row" role="button" tabIndex={0} title={`Open ${v.template}`}
+                  onClick={() => openFile(v.template)} onKeyDown={(e) => e.key === "Enter" && openFile(v.template)}>
+                  <span className="muted small">{d.group}</span>
+                  <span className="lib-row-name"><b>{d.title}</b>
+                    <span className="mono small">{v.template}{v.own_template && <span className="lib-use on">{docsFor} version</span>}</span></span>
+                  <span className="small">{v.words ? `under ${v.words.toLocaleString()} words` : "no word limit"}</span>
+                  <span className="lib-agents" title={d.agents.map(agentTitle).join(", ")}>
+                    {d.agents.slice(0, 3).map((n) => <AgentAvatar key={n} name={n} size={20} />)}
+                  </span>
+                </div>
+              );
+            })}
+            <div className="set-doc-foot muted small">
+              {docsFor === "short"
+                ? "Only the feature and change specs have their own short template; the other documents use the same template in both formats, with the word limit added under the title. "
+                : "The full templates, every section filled in, no word limits. "}
+              Click a document to read its template; to change one, use the <button className="link small" onClick={openLibrary}>Library</button>.
+            </div>
+          </div>
+        )}
         <div className="muted small lib-hint">
           New work items start from the {format} spec template (see Library → Specs). One item can differ:{" "}
           <code>sdlc new "&lt;title&gt;" --format {format === "short" ? "long" : "short"}</code>. Items in progress use the new format for

@@ -31,7 +31,7 @@ def read(root: Path) -> dict[str, Any]:
     stages = [s for s in STAGE_NAMES if any(stage_of_agent(a) == s for a in all_agents())]
     return {
         "documents": {"format": (cfg.get("documents") or {}).get("format") or generate.DEFAULT_FORMAT,
-                      "formats": list(generate.FORMATS)},
+                      "formats": list(generate.FORMATS), "list": documents()},
         "models": {"profile": raw_models.get("profile") or "",
                    "orchestrator": raw_models.get("orchestrator") or "",
                    "default": raw_models.get("default") or "",
@@ -48,6 +48,21 @@ def read(root: Path) -> dict[str, Any]:
         # USD per million input/output tokens, for the cost hint next to each choice
         "prices": {t: dict(zip(("input", "output"), usage.price(t, cfg)[:2])) for t in TIERS},
     }
+
+
+def documents() -> list[dict[str, Any]]:
+    """The documents agents write, with the template each format starts from and the short format's word limit."""
+    from .standards import TEMPLATE_AGENTS, TEMPLATE_TITLES
+
+    out = []
+    for name, limit in generate.WORD_LIMITS.items():
+        short = f"short/{name}"
+        out.append({"name": name, "title": TEMPLATE_TITLES.get(name, name), "agents": TEMPLATE_AGENTS.get(name, []),
+                    "group": name.split("/")[0].capitalize() if "/" in name else "Specs",
+                    "short": {"template": generate.PROJECT_TEMPLATES.get(short, generate.PROJECT_TEMPLATES[name]),
+                              "own_template": short in generate.PROJECT_TEMPLATES, "words": limit},
+                    "long": {"template": generate.PROJECT_TEMPLATES[name], "own_template": False, "words": None}})
+    return out
 
 
 def _model(value: Any, where: str) -> str | None:

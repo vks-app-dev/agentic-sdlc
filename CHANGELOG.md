@@ -16,7 +16,8 @@ same version; `sdlc doctor` warns when they differ.
   Unknown agent or stage names in `models` are now rejected, with the closest valid name.
 - Dashboard **Settings** page: choose short or long documents and the model profile, and set a model for the
   orchestrator, all agents, a stage or one agent, with the price of each model and what every agent will run on
-  before you save. Saves to `sdlc.config.yaml` (person only) and updates CLAUDE.md.
+  before you save. Saves to `sdlc.config.yaml` (person only) and updates CLAUDE.md. Each format has a "View the
+  documents" list: every document agents write, the template it starts from and its word limit; click one to read it.
 - The work item view shows whether the item uses short or long documents.
 - Screenshots in the README.
 - Open questions in reviews: the questions agents leave in the spec (or design) show in the review with their

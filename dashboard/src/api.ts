@@ -570,6 +570,15 @@ export const qApi = {
 
 export type DocFormat = "short" | "long";
 
+export interface DocInfo {
+  name: string;
+  title: string;
+  group: string;
+  agents: string[];
+  short: { template: string; own_template: boolean; words: number | null };
+  long: { template: string; own_template: boolean; words: number | null };
+}
+
 export interface ModelSettings {
   profile: string;
   orchestrator: string;
@@ -579,7 +588,7 @@ export interface ModelSettings {
 }
 
 export interface Settings {
-  documents: { format: DocFormat; formats: DocFormat[] };
+  documents: { format: DocFormat; formats: DocFormat[]; list: DocInfo[] };
   models: ModelSettings; // what sdlc.config.yaml sets ("" = not set)
   profile: { name: string; default: string; choices: string[] };
   orchestrator: { model: string; builtin: string };
