@@ -280,6 +280,17 @@
         "orchestrator": {
           "type": "string"
         },
+        "default": {
+          "type": "string",
+          "description": "Model for every agent not set in stages or agents (else each agent's built-in default)"
+        },
+        "stages": {
+          "type": "object",
+          "description": "Model per stage (requirements, design, planning, development, qa, release, ...)",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "agents": {
           "type": "object",
           "additionalProperties": {

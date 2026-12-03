@@ -162,12 +162,37 @@ WORK_TYPES: dict[str, WorkType] = {w.name: w for w in (
 # frontmatter (a test keeps them in step) and overridable per repo in sdlc.config.yaml → models.
 MODEL_ALIASES = ("opus", "sonnet", "haiku", "inherit")
 DEEP = ("design-architect", "design-security-reviewer", "dev-pr-reviewer")  # architecture, threats, whole-PR review
-LIGHT = ("rel-notes-writer", "rel-readiness-checker", "qa-defect-triager")  # summarising and collecting evidence
+# Haiku where the work follows a template or a script: summarising, collecting evidence, running checks and
+# recording what happened. About 20x cheaper than Sonnet per token.
+LIGHT = ("rel-notes-writer", "rel-readiness-checker", "qa-defect-triager",  # summarising and collecting evidence
+         "dev-doc-writer", "dev-integration-verifier", "plan-release-planner",  # docs, scripted checks, templates
+         "qa-uat-tester", "qa-performance-tester",  # scripted scenarios, measuring against targets
+         "rel-deploy-verifier", "rel-rollback-rehearser")  # health checks and rehearsing written steps
 DEFAULT_ORCHESTRATOR_MODEL = "sonnet"  # the /sdlc-run session: coordination and bookkeeping
 
 
 def default_model(agent: str) -> str:
     return "opus" if agent in DEEP else "haiku" if agent in LIGHT else "sonnet"
+
+
+def _agent_stages() -> dict[str, str]:
+    """Every agent and its stage, in stage order, including agents only some work types use (e.g. the bug triager)."""
+    out: dict[str, str] = {}
+    for s in STAGES:
+        for w in WORK_TYPES.values():
+            for st in w.steps.get(s.name, ()):
+                out.setdefault(st.agent, s.name)
+        for st in s.steps:
+            out.setdefault(st.agent, s.name)
+    return out
+
+
+def all_agents() -> list[str]:
+    return list(_agent_stages())
+
+
+def stage_of_agent(agent: str) -> str | None:
+    return _agent_stages().get(agent)
 
 
 AUTONOMY_LEVELS = {

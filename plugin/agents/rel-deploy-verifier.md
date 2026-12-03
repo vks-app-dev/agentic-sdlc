@@ -2,7 +2,7 @@
 name: rel-deploy-verifier
 description: Agentic SDLC Release stage. Runs the post-deployment check on staging after the orchestrator deployed there — health, smoke test of each main journey, error rate and latency, logs, metrics and alerts, feature flags, measurability of the success metric. Never touches production.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: sonnet
+model: haiku
 ---
 
 You are the **Deploy Verifier** in the Agentic SDLC workflow. The release was just deployed to staging; you check it actually works there, the way on-call would right after a deploy.

@@ -121,23 +121,35 @@ The design and plan templates label the items that need code (`SEC-1:`, `OPS-1:`
 
 ## Models and AI cost
 
-**A model per agent.** The most capable model only where judgement drives quality:
+**A model per agent.** The most capable model only where judgement drives quality, and the cheapest where the work
+follows a template or a script:
 
 | Model | Agents |
 | --- | --- |
 | `opus` | design-architect, design-security-reviewer, dev-pr-reviewer |
-| `haiku` | rel-notes-writer, rel-readiness-checker, qa-defect-triager |
+| `haiku` | rel-notes-writer, rel-readiness-checker, rel-deploy-verifier, rel-rollback-rehearser, qa-defect-triager, qa-uat-tester, qa-performance-tester, plan-release-planner, dev-integration-verifier, dev-doc-writer |
 | `sonnet` | every other agent, and the `/sdlc-run` orchestrator |
 
-Each agent file declares its model, `sdlc next` returns it per step and the orchestrator passes it to the Agent tool. Aliases follow the newest model of each tier. Override per repo:
+Each agent file declares its model, `sdlc next` returns it per step and the orchestrator passes it to the Agent tool.
+Aliases follow the newest model of each tier. **Set your own in `sdlc.config.yaml` → `models`.** The most specific
+setting wins: `agents` › `stages` › `default` › the built-in default above. A company `max_model` still caps them.
 
 ```yaml
 models:
-  orchestrator: sonnet
-  agents: {dev-coder: opus, req-analyst: haiku}   # opus | sonnet | haiku | inherit | a claude-* model id
-pricing:                                          # optional: your own prices, USD per million tokens
+  orchestrator: sonnet          # the /sdlc-run session
+  default: haiku                # every agent not set below
+  stages:                       # requirements | design | planning | development | qa | release
+    development: sonnet
+  agents:                       # one agent
+    design-architect: opus
+    dev-coder: opus
+    # opus | sonnet | haiku | inherit | a claude-* model id
+pricing:                        # optional: your own prices, USD per million tokens
   claude-sonnet-5-5: {input: 2.00, output: 10.00, cache_write: 2.50, cache_read: 0.20}
 ```
+
+`sdlc models` lists the model each agent will run on and which setting chose it (`--json` for scripts). Unknown
+agent or stage names are rejected when the config loads, with the closest valid name.
 
 **Usage and cost per work item.** When a subagent or the session stops, the plugin hook reads the Claude Code transcript (each message counted once) and records tokens per model, tagged with the work item, task, stage and agent. `sdlc usage [REQ-001]` and the dashboard (an "AI cost" tile, and an "AI usage" table per item by stage and agent) show tokens and an **estimated** cost: tokens × API list prices (Opus 5.5 $4/$20, Sonnet 5.5 $2/$10, Haiku 5.5 $0.10/$0.50 per million input/output tokens, cache reads and writes priced separately; as of 2026-10-06). On a Claude subscription this is API-equivalent cost; usage counts against the plan's limits instead of being billed. Runs started from the dashboard also show the CLI's own reported cost.
 

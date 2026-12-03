@@ -92,7 +92,7 @@ def test_every_agent_file_declares_its_default_model() -> None:
         name = re.search(r"^name:\s*(\S+)", text, re.M).group(1)
         assert re.search(rf"^model:\s*{default_model(name)}\s*$", text, re.M), p.name
     assert default_model("design-architect") == "opus" and default_model("rel-notes-writer") == "haiku"
-    assert default_model("dev-coder") == "sonnet"
+    assert default_model("dev-coder") == "sonnet" and default_model("dev-doc-writer") == "haiku"
 
 
 @pytest.fixture
@@ -130,3 +130,26 @@ def test_reported_cost_and_usage_command(repo: Path, capsys: pytest.CaptureFixtu
     assert main(["usage", "REQ-001"]) == 0
     out = capsys.readouterr().out
     assert "2.1M tokens, ~$5.00 estimated" in out and "development" in out and "dev-coder" in out
+
+
+def test_models_default_stage_and_agent_precedence(repo: Path, capsys: pytest.CaptureFixture) -> None:
+    c = config.load(repo)
+    c["models"] = {"default": "haiku", "stages": {"development": "sonnet"},
+                   "agents": {"dev-doc-writer": "haiku", "design-architect": "opus"}}
+    config.write(repo, c)
+    c = config.load(repo)
+    assert config.agent_model_source(c, "req-analyst") == ("haiku", "models.default")
+    assert config.agent_model_source(c, "dev-coder") == ("sonnet", "models.stages.development")
+    assert config.agent_model_source(c, "dev-doc-writer") == ("haiku", "models.agents.dev-doc-writer")
+    assert config.agent_model_source(c, "design-architect") == ("opus", "models.agents.design-architect")
+    assert config.agent_model_source({}, "qa-uat-tester") == ("haiku", "built-in")
+    capsys.readouterr()
+    assert main(["models", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert len(out["agents"]) == 32 and out["orchestrator"] == "sonnet"
+    with pytest.raises(config.ConfigError, match="did you mean dev-doc-writer"):
+        config.validate({**c, "models": {"agents": {"dev-doc-writr": "haiku"}}})
+    with pytest.raises(config.ConfigError, match="models.stages.qa-stage: unknown stage"):
+        config.validate({**c, "models": {"stages": {"qa-stage": "haiku"}}})
+    with pytest.raises(config.ConfigError, match="models.default"):
+        config.validate({**c, "models": {"default": "gpt-5"}})

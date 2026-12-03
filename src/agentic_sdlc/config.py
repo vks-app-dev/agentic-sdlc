@@ -1,12 +1,13 @@
 """Load, validate and write sdlc.config.yaml."""
 
+import difflib
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from .stages import (AUTONOMY_LEVELS, BY_NAME, DEFAULT_ORCHESTRATOR_MODEL, MODEL_ALIASES, SIZES, STAGE_NAMES,
-                     TOGGLEABLE, WORK_TYPES, default_model)
+                     TOGGLEABLE, WORK_TYPES, all_agents, default_model, stage_of_agent)
 
 CONFIG_FILE = "sdlc.config.yaml"
 
@@ -72,11 +73,27 @@ def _valid_model(m: Any) -> bool:
     return isinstance(m, str) and (m in MODEL_ALIASES or m.startswith("claude-"))
 
 
-def agent_model(cfg: dict[str, Any], agent: str) -> str:
-    """The model an agent runs on: the repo's override (models.agents), else the default for its role."""
+def agent_model_source(cfg: dict[str, Any], agent: str) -> tuple[str, str]:
+    """The model an agent runs on and where it was set. The most specific setting wins:
+    models.agents.<agent> > models.stages.<stage> > models.default > the built-in default for the agent's role;
+    the company's max_model then caps it."""
     from .org import effective_model
 
-    return effective_model(cfg, ((cfg.get("models") or {}).get("agents") or {}).get(agent) or default_model(agent))
+    models = cfg.get("models") or {}
+    stage = stage_of_agent(agent)
+    for source, m in ((f"models.agents.{agent}", (models.get("agents") or {}).get(agent)),
+                      (f"models.stages.{stage}", (models.get("stages") or {}).get(stage) if stage else None),
+                      ("models.default", models.get("default")),
+                      ("built-in", default_model(agent))):
+        if m:
+            capped = effective_model(cfg, m)
+            return capped, source if capped == m else f"{source}, capped by max_model"
+    raise AssertionError("unreachable")
+
+
+def agent_model(cfg: dict[str, Any], agent: str) -> str:
+    """The model an agent runs on (see agent_model_source)."""
+    return agent_model_source(cfg, agent)[0]
 
 
 def orchestrator_model(cfg: dict[str, Any]) -> str:
@@ -168,8 +185,19 @@ def validate(cfg: dict[str, Any]) -> None:
     models = cfg.get("models") or {}
     if models.get("orchestrator") and not _valid_model(models["orchestrator"]):
         errors.append(f"models.orchestrator must be one of {', '.join(MODEL_ALIASES)} or a claude-* model id")
+    if models.get("default") and not _valid_model(models["default"]):
+        errors.append(f"models.default must be one of {', '.join(MODEL_ALIASES)} or a claude-* model id")
+    for stage, m in (models.get("stages") or {}).items():
+        if stage not in STAGE_NAMES:
+            errors.append(f"models.stages.{stage}: unknown stage (valid: {', '.join(STAGE_NAMES)})")
+        elif not _valid_model(m):
+            errors.append(f"models.stages.{stage} must be one of {', '.join(MODEL_ALIASES)} or a claude-* model id")
+    known = set(all_agents())
     for agent, m in (models.get("agents") or {}).items():
-        if not _valid_model(m):
+        if agent not in known:
+            close = difflib.get_close_matches(agent, known, n=1)
+            errors.append(f"models.agents.{agent}: unknown agent" + (f" (did you mean {close[0]}?)" if close else ""))
+        elif not _valid_model(m):
             errors.append(f"models.agents.{agent} must be one of {', '.join(MODEL_ALIASES)} or a claude-* model id")
     for name, e in (cfg.get("environments") or {}).items():
         if not isinstance(e, dict):

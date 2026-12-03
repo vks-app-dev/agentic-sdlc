@@ -12,7 +12,7 @@ import yaml
 
 from . import (checks, config, design, detect, events, generate, github, gitops, handover, hosts, human, prbody, release,
                prsync, state, testenv, testreport, trains, trace, usage, validate)
-from .stages import BY_NAME, SIZES, STAGE_NAMES, WORK_TYPES
+from .stages import BY_NAME, SIZES, STAGE_NAMES, WORK_TYPES, all_agents, stage_of_agent
 
 ICONS = {state.PENDING: "⏳", state.IN_PROGRESS: "🔄", state.AWAITING: "🟡", state.APPROVED: "✅",
          state.SKIPPED: "–", state.BLOCKED: "🔴"}
@@ -449,6 +449,27 @@ def cmd_usage(a: argparse.Namespace) -> None:
                 print(f"  {r['name']:<28} {usage.human_tokens(r['tokens']):>7} tokens  ~${r['cost_usd']:.2f}"
                       + (f"  ({usage.human_tokens(r['unpriced_tokens'])} not priced)" if r["unpriced_tokens"] else ""))
     print(f"\n{s['note']}")
+
+
+def cmd_models(a: argparse.Namespace) -> None:
+    """The model each agent runs on and where it was set (sdlc.config.yaml → models, or the built-in default)."""
+    root, cfg = _ctx()
+    rows = [{"agent": ag, "stage": stage_of_agent(ag), **dict(zip(("model", "source"), config.agent_model_source(cfg, ag)))}
+            for ag in all_agents()]
+    orch = config.orchestrator_model(cfg)
+    if a.json:
+        _out({"orchestrator": orch, "agents": rows})
+        return
+    print(f"{'orchestrator (/sdlc-run)':<28} {orch:<8} "
+          f"{'models.orchestrator' if (cfg.get('models') or {}).get('orchestrator') else 'built-in'}")
+    stage = None
+    for r in rows:
+        if r["stage"] != stage:
+            stage = r["stage"]
+            print(f"\n{stage}:")
+        print(f"  {r['agent']:<26} {r['model']:<8} {r['source']}")
+    print("\nChange them in sdlc.config.yaml → models: default (all agents), stages.<stage>, agents.<agent>;"
+          " the most specific wins. Values: opus | sonnet | haiku | inherit | a claude-* model id.")
 
 
 def cmd_pending(a: argparse.Namespace) -> None:
@@ -1307,6 +1328,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("req", nargs="?")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_usage)
+
+    s = sub.add_parser("models", help="the model each agent runs on, and where it was set")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_models)
 
     s = sub.add_parser("pending", help="human-only requests waiting for a person to confirm")
     s.set_defaults(fn=cmd_pending)

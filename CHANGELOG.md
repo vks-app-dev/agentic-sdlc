@@ -6,6 +6,9 @@ same version; `sdlc doctor` warns when they differ.
 ## [Unreleased]
 
 ### Added
+- Models per stage and for all agents: `sdlc.config.yaml` → `models.default` and `models.stages.<stage>`, next to
+  `models.agents.<agent>` (the most specific wins). `sdlc models` shows each agent's model and which setting chose it.
+  Unknown agent or stage names in `models` are now rejected, with the closest valid name.
 - Screenshots in the README.
 - Open questions in reviews: the questions agents leave in the spec (or design) show in the review with their
   options; answer them in place, let AI draft answers to review, then save, or save and send back to the agents.
@@ -13,6 +16,11 @@ same version; `sdlc doctor` warns when they differ.
 - ⏸ Pause and ▶ Resume for agent runs: Pause stops the agents and keeps their work; Resume makes interrupted
   tasks ready again and continues the same Claude Code conversation where it stopped. Stop still ends a run. Pausing asks to confirm and
   says what happens; a paused item shows what was kept and which agents were interrupted.
+
+### Changed
+- Cheaper built-in models: seven more agents run on Haiku instead of Sonnet (dev-doc-writer,
+  dev-integration-verifier, plan-release-planner, qa-uat-tester, qa-performance-tester, rel-deploy-verifier,
+  rel-rollback-rehearser). Set them back with `models.agents` if you prefer Sonnet.
 
 ### Fixed
 - Agents started outside the dashboard (e.g. from a terminal) count as running: the item no longer says "agents
