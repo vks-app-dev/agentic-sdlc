@@ -175,7 +175,8 @@ and one-line bullets over prose, and at most 10 open questions, only ones that b
 
 `sdlc lint` warns (it does not block) when one of the item's documents is over its limit. `documents.format: long`
 keeps the full templates without limits; `sdlc new "<title>" --format long` chooses it for one work item. The project
-keeps both spec templates (`specs/TEMPLATE.md` and `specs/TEMPLATE.short.md`) and edits either.
+keeps both spec templates (`specs/TEMPLATE.md` and `specs/TEMPLATE.short.md`) and edits either. The dashboard's
+Library marks which of the two new items start from ("In use"); its Settings page switches the format.
 
 ```yaml
 documents:
@@ -419,6 +420,10 @@ cd your-repo && sdlc dashboard          # opens http://127.0.0.1:8765
 - **Waiting for you**: every gate waiting for a decision, with the stage summary, a link to the files, and Approve / Send back (a comment is required to send back). Blocked tasks with *Unblock and retry*.
 - **Pipeline**: every work item across the 8 stages; development shows tasks merged (e.g. `2/6`).
 - **Work item detail**: stage stepper with who approved, what to do next, gate feedback, the task DAG drawn in waves (tasks in one wave run in parallel, with review verdicts), files (specs, ADRs, plans, reviews rendered in a viewer) and history.
+- **Settings**: the document format (short or long), the model profile, and a model for the orchestrator, all
+  agents, each stage or one agent, with the price of each model and what every agent will run on. Saving writes
+  `documents` and `models` in `sdlc.config.yaml` (comments in that file are not kept) and refreshes CLAUDE.md; it is
+  a person's action, like approving. Agents already running keep their model.
 - **Run agents from the UI**: *▶ Run agents* on a work item (or *Send back & run agents* on a gate) starts `/sdlc-run <REQ>` as a headless Claude Code process in the repo. Its log streams into the page, and *Stop* ends it. One run per work item; runs stop at the next gate, and approvals stay human (the guard hook still applies). Env: `SDLC_RUN_MODEL` picks the model, `SDLC_PLUGIN_DIR` the plugin folder, `SDLC_CLAUDE_BIN` the `claude` binary. Runs use the Claude Code login of whoever started `sdlc dashboard`.
 - **Live agents**: subagents running right now, their REQ/task, last action and elapsed time.
 - **Activity**: every engine and agent event, filterable by work item. Updates live over server-sent events.

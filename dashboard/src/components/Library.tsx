@@ -24,7 +24,7 @@ function Agents({ names, none = "every agent" }: { names: string[]; none?: strin
   );
 }
 
-export function Library({ openFile }: { openFile: (path: string) => void }) {
+export function Library({ openFile, openSettings }: { openFile: (path: string) => void; openSettings: () => void }) {
   const [data, setData] = useState<LibraryData | null>(null);
   const [err, setErr] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -50,7 +50,8 @@ export function Library({ openFile }: { openFile: (path: string) => void }) {
     : (() => {
       const t = data.templates.find((x) => x.name === open.name);
       return t ? { kind: "template", name: t.name, title: t.title, path: t.path, source: t.source, exists: t.exists,
-        agents: t.agents, hasDefault: true, custom: false } : null;
+        agents: t.agents, hasDefault: true, custom: false,
+        unused: t.in_use ? undefined : { format: data.format, other: data.templates.find((x) => x.name === t.pair)?.title ?? "" } } : null;
     })();
 
   return (
@@ -124,6 +125,12 @@ export function Library({ openFile }: { openFile: (path: string) => void }) {
 
       <section>
         <h2 className="lib-h2">Templates <span className="muted small">the documents agents fill for each work item</span></h2>
+        <div className="lib-format">
+          Documents are <b>{data.format}</b>: new work items start from the {data.format} spec and change templates,
+          marked <span className="lib-use on">In use</span>. The other version is only used by items set to it with{" "}
+          <code>sdlc new --format</code>.{" "}
+          <button className="link" onClick={openSettings}>Change in Settings ›</button>
+        </div>
         {groups.map((g) => {
           const rows = data.templates.filter((t) => t.group === g && keep(t.source));
           if (!rows.length) return null;
@@ -134,7 +141,13 @@ export function Library({ openFile }: { openFile: (path: string) => void }) {
                 <div key={t.name} className="lib-row" role="button" tabIndex={0}
                   onClick={() => setOpen({ kind: "template", name: t.name })}
                   onKeyDown={(e) => e.key === "Enter" && setOpen({ kind: "template", name: t.name })}>
-                  <span className="lib-row-name"><b>{t.title}</b><span className="mono">{t.path}</span></span>
+                  <span className="lib-row-name">
+                    <span><b>{t.title}</b>{t.variant !== "both" && (
+                      <span className={`lib-use ${t.in_use ? "on" : ""}`}
+                        title={t.in_use ? `New work items start from this one (documents.format: ${data.format})`
+                          : `Not used for new work items while documents.format is ${data.format}`}>
+                        {t.in_use ? "In use" : "Not in use"}</span>)}</span>
+                    <span className="mono">{t.path}</span></span>
                   <span className={`lib-src ${t.source}`} title={SOURCE[t.source].tip}>{SOURCE[t.source].label}</span>
                   <Agents names={t.agents} none="filled by a person" />
                   <span className="lib-open">Review ›</span>

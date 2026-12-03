@@ -121,6 +121,8 @@ export interface ItemDetail extends Item {
              cost_usd?: number | null; paused_at?: string | null } | null; // agents at work, started here or elsewhere (e.g. from a terminal)
   latest_run?: Run | null;
   go_live?: GoLive | null;
+  doc_format?: DocFormat;
+  doc_format_own?: boolean; // set for this item (sdlc new --format), not the repo's
   blockers?: Blocker[];
   next: { action: string; message?: string; stage?: string; steps?: { agent: string; does: string; output: string }[] };
 }
@@ -423,11 +425,15 @@ export interface LibTemplate {
   source: LibSource;
   exists: boolean;
   agents: string[];
+  variant: "short" | "long" | "both"; // spec and change have a short and a long version
+  in_use: boolean; // new work items start from it with the repo's documents.format
+  pair: string | null; // the other version's template name
 }
 
 export interface Library {
   standards: LibStandard[];
   templates: LibTemplate[];
+  format: DocFormat;
   found: { path: string; kind: "standard" | "skill"; suggested_for: string }[];
   agents: string[];
 }
@@ -558,4 +564,33 @@ export const qApi = {
   get: (id: string) => req<Questions>(`/api/items/${id}/questions`),
   save: (id: string, answers: Record<string, string>) => sendJson<Questions>(`/api/items/${id}/questions`, { answers }),
   suggest: (id: string) => sendJson<{ answers: Record<string, string>; cost_usd: number | null }>(`/api/items/${id}/questions/suggest`, {}),
+};
+
+// ---- Settings: document format and the model each agent runs on (sdlc.config.yaml) ----
+
+export type DocFormat = "short" | "long";
+
+export interface ModelSettings {
+  profile: string;
+  orchestrator: string;
+  default: string;
+  stages: Record<string, string>;
+  agents: Record<string, string>;
+}
+
+export interface Settings {
+  documents: { format: DocFormat; formats: DocFormat[] };
+  models: ModelSettings; // what sdlc.config.yaml sets ("" = not set)
+  profile: { name: string; default: string; choices: string[] };
+  orchestrator: { model: string; builtin: string };
+  agents: { agent: string; stage: string; model: string; source: string; builtin: string; profiles: Record<string, string> }[];
+  stages: { name: string; title: string }[];
+  choices: string[];
+  max_model: string | null;
+  prices: Record<string, { input: number; output: number }>;
+}
+
+export const settingsApi = {
+  get: () => req<Settings>("/api/settings"),
+  save: (body: { documents_format?: DocFormat; models?: ModelSettings }) => send<Settings>("/api/settings", "PUT", body),
 };

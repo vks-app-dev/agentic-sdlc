@@ -176,7 +176,7 @@ export function ItemDetail({ id, project, version, openFile, select, refresh, cl
         <h3 className="detail-title">{item.title}</h3>
       </div>
 
-      {(item.links?.length || item.size) ? (
+      {(item.links?.length || item.size || item.doc_format) ? (
         <div className="item-meta">
           {item.links?.map((l) => (
             <span key={`${l.rel}-${l.req}`}>
@@ -185,6 +185,11 @@ export function ItemDetail({ id, project, version, openFile, select, refresh, cl
             </span>
           ))}
           {item.size && <span>Size {item.size}</span>}
+          {item.doc_format && (
+            <span title={item.doc_format_own ? "Chosen for this item (sdlc new --format)" : "The repo's documents.format (Settings)"}>
+              {item.doc_format === "short" ? "Short" : "Long"} documents{item.doc_format_own ? " · this item" : ""}
+            </span>
+          )}
         </div>
       ) : null}
 

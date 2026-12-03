@@ -14,6 +14,10 @@ same version; `sdlc doctor` warns when they differ.
 - Models per stage and for all agents: `sdlc.config.yaml` → `models.default` and `models.stages.<stage>`, next to
   `models.agents.<agent>` (the most specific wins). `sdlc models` shows each agent's model and which setting chose it.
   Unknown agent or stage names in `models` are now rejected, with the closest valid name.
+- Dashboard **Settings** page: choose short or long documents and the model profile, and set a model for the
+  orchestrator, all agents, a stage or one agent, with the price of each model and what every agent will run on
+  before you save. Saves to `sdlc.config.yaml` (person only) and updates CLAUDE.md.
+- The work item view shows whether the item uses short or long documents.
 - Screenshots in the README.
 - Open questions in reviews: the questions agents leave in the spec (or design) show in the review with their
   options; answer them in place, let AI draft answers to review, then save, or save and send back to the agents.
@@ -32,6 +36,9 @@ same version; `sdlc doctor` warns when they differ.
   rel-rollback-rehearser). Set them back with `models.agents` if you prefer Sonnet.
 
 ### Fixed
+- Library: the short spec and change templates are listed under Specs next to the long ones, with their agents,
+  and each pair says which one new work items start from ("In use"). Opening the version that is not in use warns
+  that changing it will not affect new items.
 - AI cost: the first usage read of a session no longer charges the whole conversation before `sdlc new` to the new
   work item (only messages written after it was created count).
 - Agents started outside the dashboard (e.g. from a terminal) count as running: the item no longer says "agents

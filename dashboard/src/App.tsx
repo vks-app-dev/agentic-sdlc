@@ -10,8 +10,9 @@ import { Kpis } from "./components/Kpis";
 import { LiveAgents } from "./components/LiveAgents";
 import { UsagePanel } from "./components/UsagePanel";
 import { Pipeline } from "./components/Pipeline";
+import { Settings } from "./components/Settings";
 
-type View = "home" | "board" | "library";
+type View = "home" | "board" | "library" | "settings";
 
 const hashId = () => (location.hash.match(/REQ-\d+/) ?? [null])[0];
 
@@ -29,7 +30,8 @@ export default function App() {
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState("");
   const [view, setView] = useState<View>(
-    hashId() || location.hash === "#board" ? "board" : location.hash === "#library" ? "library" : "home");
+    hashId() || location.hash === "#board" ? "board" : location.hash === "#library" ? "library"
+      : location.hash === "#settings" ? "settings" : "home");
   const timer = useRef<number>();
 
   const refresh = useCallback(() => {
@@ -80,7 +82,7 @@ export default function App() {
   const show = (v: View) => {
     setView(v);
     history.replaceState(null, "", v === "board" ? (selected ? `#${selected}` : "#board")
-      : v === "library" ? "#library" : location.pathname);
+      : v === "library" || v === "settings" ? `#${v}` : location.pathname);
   };
 
   const openItem = (id: string) => {
@@ -107,6 +109,7 @@ export default function App() {
           <button className={view === "home" ? "on" : ""} onClick={() => show("home")}>Home</button>
           <button className={view === "board" ? "on" : ""} onClick={() => show("board")}>Board</button>
           <button className={view === "library" ? "on" : ""} onClick={() => show("library")}>Library</button>
+          <button className={view === "settings" ? "on" : ""} onClick={() => show("settings")}>Settings</button>
         </nav>
         {error && <span className="error">{error}</span>}
         <span className="chip" title={connected ? "Receiving live events" : "Reconnecting to the event stream…"}>
@@ -115,7 +118,7 @@ export default function App() {
         </span>
       </header>
 
-      {view === "library" ? <Library openFile={setFile} /> : view === "home" ? <Home openItem={openItem} refresh={refresh} /> : <>
+      {view === "settings" ? <Settings /> : view === "library" ? <Library openFile={setFile} openSettings={() => show("settings")} /> : view === "home" ? <Home openItem={openItem} refresh={refresh} /> : <>
       <Kpis items={items} metrics={metrics} live={live} />
 
       <div className="grid">

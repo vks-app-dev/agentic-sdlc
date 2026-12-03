@@ -14,6 +14,7 @@ export interface LibEntry {
   agents: string[];
   hasDefault: boolean;
   custom: boolean;
+  unused?: { format: string; other: string }; // a short/long template the repo's documents.format does not start from
 }
 
 const SOURCE_TEXT: Record<LibSource, string> = {
@@ -76,6 +77,14 @@ export function LibraryItem({ entry, onClose, onChanged }: {
           </div>
           <button className="btn" onClick={onClose}>Close</button>
         </header>
+
+        {entry.unused && (
+          <div className="lib-unused">
+            <b>Not used for new work items.</b> Documents are <b>{entry.unused.format}</b>, so new items start from
+            “{entry.unused.other}”. A change here only reaches items created with the other format. To change what
+            new items use, update “{entry.unused.other}” or switch the format in Settings.
+          </div>
+        )}
 
         <div className="lib-item-meta">
           <span className={`lib-src ${entry.source}`}>{SOURCE_TEXT[entry.source]}</span>

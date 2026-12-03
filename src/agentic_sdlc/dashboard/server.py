@@ -14,7 +14,8 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import assistant, blockers, config, events, generate, gitops, human, questions, release, standards, state, usage
+from .. import (assistant, blockers, config, events, generate, gitops, human, questions, release, settings, standards,
+               state, usage)
 from ..cli import _who, new_work, run_human
 from ..cli import defect as defect_item
 from ..stages import STAGES, WORK_TYPES
@@ -63,6 +64,11 @@ class LibNew(BaseModel):
     skill: bool = False
     content: str
     filename: str = ""
+
+
+class Settings(BaseModel):
+    documents_format: str | None = None
+    models: dict[str, Any] | None = None
 
 
 class SpecValues(BaseModel):
@@ -216,7 +222,8 @@ def create_app(root: Path) -> FastAPI:
     def library() -> dict[str, Any]:
         """Standards, skills and templates the agents use: whose each one is and who uses it."""
         c = cfg()
-        return {"standards": standards.resolve(root, c), "templates": standards.templates(root),
+        fmt = generate.doc_format(root)
+        return {"standards": standards.resolve(root, c), "templates": standards.templates(root, fmt), "format": fmt,
                 "found": [f for f in standards.detect(root)
                           if f["path"] not in {s["path"] for s in standards.resolve(root, c)}],
                 "agents": standards.all_agents()}
@@ -266,6 +273,23 @@ def create_app(root: Path) -> FastAPI:
     def lib_replace(kind: str, name: str, u: LibUpload) -> dict[str, Any]:
         """A person uploads a new version of a standard, skill or template."""
         return changed("replaced", kind, name, lib(standards.replace, root, cfg(), kind, name, u.content, u.filename))
+
+    @app.get("/api/settings")
+    def get_settings() -> dict[str, Any]:
+        """Document format and the model each agent runs on, with where each was set."""
+        return settings.read(root)
+
+    @app.put("/api/settings", dependencies=[Depends(person)])
+    def put_settings(s: Settings) -> dict[str, Any]:
+        """A person changes the document format or the agents' models (written to sdlc.config.yaml)."""
+        try:
+            out = settings.save(root, s.documents_format, s.models)
+        except settings.SettingsError as e:
+            raise HTTPException(422, str(e)) from e
+        events.emit(root, "settings_changed", by=_who(),
+                    detail=", ".join(k for k, v in (("documents.format", s.documents_format), ("models", s.models))
+                                     if v is not None))
+        return out
 
     @app.post("/api/home/classify")
     def classify(a: Ask) -> dict[str, Any]:
@@ -327,7 +351,8 @@ def create_app(root: Path) -> FastAPI:
                 "agents_active": req in running(),
                 "paused": assistant.pause_info(events.read(root), latest)
                 if latest and latest["status"] == "paused" and not run else None,
-                "go_live": release.go_live(c, it, root)}
+                "go_live": release.go_live(c, it, root),
+                "doc_format": generate.doc_format(root, req), "doc_format_own": it.get("format") in generate.FORMATS}
 
     @app.get("/api/items/{req}/live")
     def item_live(req: str, stage: str | None = None) -> dict[str, Any]:

@@ -1074,3 +1074,30 @@ textarea.ai-drafted { border-color: color-mix(in srgb, var(--accent) 50%, var(--
 .q-answer .link { margin-left: 6px; }
 .q-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .item-questions { margin: 10px 14px 0; }
+
+/* ---- Library: short/long templates ---- */
+.lib-format { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; margin: 0 0 10px; font-size: 13px; }
+.lib-use { font-size: 10.5px; font-weight: 650; border-radius: 999px; padding: 1px 7px; margin-left: 8px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.lib-use.on { background: var(--done-bg); color: var(--done); }
+.lib-unused { margin: 10px 16px 0; padding: 8px 12px; border-radius: 8px; background: var(--blocked-bg); color: var(--text); font-size: 13px; }
+
+/* ---- Settings ---- */
+.settings { padding-bottom: 70px; }
+.set-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.set-option { display: flex; gap: 10px; align-items: flex-start; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+.set-option.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.set-option input { margin-top: 3px; }
+.set-option-text { display: block; margin-top: 2px; }
+.set-row { display: grid; grid-template-columns: minmax(0, 1fr) 230px 200px; gap: 10px; align-items: center; padding: 7px 14px; border-bottom: 1px solid var(--border); }
+.set-row:last-child { border-bottom: 0; }
+.set-stage { background: var(--surface-2); }
+.set-agent { display: flex; gap: 8px; align-items: center; min-width: 0; padding-left: 10px; }
+.set-select { font: inherit; font-size: 13px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; width: 100%; }
+.set-effective { display: flex; gap: 8px; align-items: center; }
+.set-model { font-size: 11.5px; font-weight: 650; border-radius: 999px; padding: 1px 8px; background: var(--surface-2); }
+.set-model.opus { background: var(--waiting-bg); color: var(--waiting); }
+.set-model.sonnet { background: var(--running-bg); color: var(--running); }
+.set-model.haiku { background: var(--done-bg); color: var(--done); }
+.set-note { font-size: 13px; margin: 0 2px 10px; }
+.set-bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; align-items: center; padding: 10px 24px; background: var(--surface); border-top: 1px solid var(--border); z-index: 5; }
+.set-bar.dirty { box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.08); }

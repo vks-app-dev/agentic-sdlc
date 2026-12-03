@@ -192,13 +192,19 @@ TEMPLATE_TITLES = {
     "qa/performance.md": "Performance test report", "release/readiness.md": "Release readiness",
     "release/release-notes.md": "Release notes", "release/rollback.md": "Rollback rehearsal",
     "release/verification.md": "Staging verification",
+    "short/spec.md": "Feature spec (short)", "short/change.md": "Change spec (short)",
 }
+# Templates with a short and a long version: documents.format picks which one new work items start from.
+FORMAT_VARIANTS = {"spec.md": "short/spec.md", "change.md": "short/change.md"}
 _GROUPS = (("Specs", ("spec.md", "change.md", "bug.md", "task.md")), ("Design", ("design/", "adr.md")),
            ("Planning", ("plan/",)), ("QA", ("qa/",)), ("Release", ("release/",)), ("Other", ("",)))
 
 
-def templates(root: Path) -> list[dict[str, Any]]:
-    """Every document template: where the project's copy is, whose it is, and which agents fill it."""
+def templates(root: Path, fmt: str = "short") -> list[dict[str, Any]]:
+    """Every document template: where the project's copy is, whose it is, which agents fill it, and for the ones
+    with a short and a long version, which version new work items start from (`fmt`: documents.format)."""
+    shorts = {v: k for k, v in FORMAT_VARIANTS.items()}
+    names = list(generate.PROJECT_TEMPLATES)
     out = []
     for name, rel in generate.PROJECT_TEMPLATES.items():
         p = root / rel
@@ -208,11 +214,16 @@ def templates(root: Path) -> list[dict[str, Any]]:
             source = "company" if generate.ORG_TEMPLATES and (generate.ORG_TEMPLATES / name).is_file() else "default"
         else:
             source = "edited"
-        group = next(g for g, prefixes in _GROUPS if any(name.startswith(x) for x in prefixes))
+        base = shorts.get(name, name)  # the short spec sits with the long one
+        variant = "short" if name in shorts else "long" if name in FORMAT_VARIANTS else "both"
+        group = next(g for g, prefixes in _GROUPS if any(base.startswith(x) for x in prefixes))
         out.append({"name": name, "title": TEMPLATE_TITLES.get(name, name), "path": rel, "group": group,
-                    "source": source, "exists": p.exists(), "agents": TEMPLATE_AGENTS.get(name, [])})
+                    "source": source, "exists": p.exists(), "agents": TEMPLATE_AGENTS.get(base, []),
+                    "variant": variant, "in_use": variant in ("both", fmt), "pair": FORMAT_VARIANTS.get(name) or shorts.get(name),
+                    "_order": (names.index(base), variant == "short")})
     order = [g for g, _ in _GROUPS]
-    return sorted(out, key=lambda t: order.index(t["group"]))
+    out.sort(key=lambda t: (order.index(t["group"]), t.pop("_order")))
+    return out
 
 
 # ---- changing them from the dashboard (a person only: the server checks the page token) ----
@@ -236,7 +247,8 @@ def all_agents() -> list[str]:
 
 def locate(root: Path, cfg: dict[str, Any], kind: str, name: str) -> dict[str, Any]:
     """One library entry: a standard (or skill) by name, or a template by its template name (e.g. design/api.md)."""
-    rows = resolve(root, cfg) if kind == "standard" else templates(root) if kind == "template" else None
+    rows = (resolve(root, cfg) if kind == "standard" else templates(root, (cfg.get("documents") or {}).get("format") or "short")
+            if kind == "template" else None)
     if rows is None:
         raise LibraryError("kind must be standard or template")
     row = next((r for r in rows if r["name"] == name), None)

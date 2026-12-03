@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from agentic_sdlc import config, events, state
@@ -312,3 +313,33 @@ def test_agents_the_architect_left_out_show_as_not_needed(repo: Path) -> None:
     assert ux["status"] == "skipped" and ux["reason"] == "Not needed: n/a: API only, no frontend"
     assert next(a for a in design["agents"] if a["name"] == "design-data-api-designer")["status"] == "waiting"
     assert assistant.design_choices(repo, "REQ-002") == {}  # no design yet: nothing is skipped
+
+
+def test_settings_page_reads_and_saves_format_and_models(repo: Path, client: TestClient) -> None:
+    s = client.get("/api/settings").json()
+    assert s["documents"]["format"] == "short" and s["models"]["agents"] == {}
+    coder = next(a for a in s["agents"] if a["agent"] == "dev-coder")
+    assert (coder["model"], coder["source"], coder["builtin"]) == ("sonnet", "built-in, economy", "sonnet")
+    assert s["profile"]["name"] == "economy" and next(a for a in s["agents"] if a["agent"] == "design-security-reviewer")["profiles"] == {"economy": "sonnet", "quality": "opus"}
+    assert s["prices"]["haiku"]["input"] < s["prices"]["sonnet"]["input"]
+
+    r = client.put("/api/settings", json={"documents_format": "long",
+                                          "models": {"profile": "quality", "default": "haiku", "stages": {"development": "sonnet", "qa": ""},
+                                                     "agents": {"design-architect": "opus"}}})
+    assert r.status_code == 200, r.text
+    saved = yaml.safe_load((repo / "sdlc.config.yaml").read_text())
+    assert saved["documents"]["format"] == "long"
+    assert saved["models"] == {"profile": "quality", "default": "haiku", "stages": {"development": "sonnet"}, "agents": {"design-architect": "opus"}}
+    agents = {a["agent"]: a for a in r.json()["agents"]}
+    assert agents["req-analyst"]["source"] == "models.default" and agents["dev-coder"]["source"] == "models.stages.development"
+    assert "long format" in (repo / "CLAUDE.md").read_text()
+
+    lib = {t["name"]: t for t in client.get("/api/library").json()["templates"]}
+    assert lib["spec.md"]["in_use"] and not lib["short/spec.md"]["in_use"] and lib["design/api.md"]["in_use"]
+    assert lib["short/spec.md"]["group"] == "Specs" and lib["short/spec.md"]["title"] == "Feature spec (short)"
+
+    assert client.put("/api/settings", json={"models": {"agents": {"dev-codr": "opus"}}}).status_code == 422
+    assert client.put("/api/settings", json={"documents_format": "medium"}).status_code == 422
+    assert client.put("/api/settings", json={"models": {}}).status_code == 200
+    assert "models" not in yaml.safe_load((repo / "sdlc.config.yaml").read_text())
+    assert TestClient(create_app(repo)).put("/api/settings", json={"documents_format": "short"}).status_code == 403
