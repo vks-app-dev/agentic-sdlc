@@ -476,8 +476,15 @@ def create_app(root: Path) -> FastAPI:
     class Switch(BaseModel):
         target: str
 
+    def no_git_while_agents_run() -> None:
+        """Agents write into this folder: committing or switching its branch under them moves their work."""
+        if busy := sorted(running()):
+            raise HTTPException(409, f"Agents are running on {', '.join(busy)}; wait for the run to finish (or stop it) "
+                                     "before committing or switching branches.")
+
     @app.post("/api/git/switch", dependencies=[Depends(person)])
     def switch_branch(s: Switch) -> dict[str, Any]:
+        no_git_while_agents_run()
         r = guard(blockers.switch, root, s.target)
         events.emit(root, "branch_switched", by=_who(), detail=f"{r['from']} → {r['branch']}")
         return r
@@ -485,6 +492,7 @@ def create_app(root: Path) -> FastAPI:
     @app.post("/api/git/commit", dependencies=[Depends(person)])
     def commit_setup(cm: CommitSetup) -> dict[str, Any]:
         """A person commits project-setup files, by default to the base branch (this folder then switches to it)."""
+        no_git_while_agents_run()
         r = guard(blockers.commit_setup, root, cfg(), cm.files, cm.message, cm.target)
         events.emit(root, "setup_committed", by=_who(), detail=f"{len(r['files'])} files to {r['branch']} at {r['commit']}")
         return r

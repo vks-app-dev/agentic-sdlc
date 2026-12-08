@@ -179,12 +179,16 @@ function SpecEditor({ req, onClose, onSaved }: { req: string; onClose: () => voi
 
 function CommitDialog({ blocker, req, onClose, onDone }: { blocker: Blocker; req: string; onClose: () => void; onDone: () => void }) {
   const files = blocker.files ?? [];
+  const current = blocker.branch ?? "";
+  // On a work-item branch the files are that item's: they are committed there, never moved to the base branch.
+  const itemReq = /^sdlc\/(REQ-\d+)/.exec(current)?.[1];
+  const recommended = itemReq ? current : blocker.target ?? "main";
   const [chosen, setChosen] = useState<string[]>(files);
-  const [target, setTarget] = useState(blocker.target ?? "main");
-  const [message, setMessage] = useState("Project setup: Agentic SDLC config, standards and scripts");
+  const [target, setTarget] = useState(recommended);
+  const [message, setMessage] = useState(itemReq ? `${itemReq}: commit work-item files`
+    : "Project setup: Agentic SDLC config, standards and scripts");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const current = blocker.branch ?? "";
   const toBase = target !== current;
   return (
     <div className="viewer-backdrop demo-backdrop" onClick={onClose}>
@@ -197,10 +201,10 @@ function CommitDialog({ blocker, req, onClose, onDone }: { blocker: Blocker; req
         <div className="add-body">
           <div className="section-label">Commit to</div>
           <div className="types">
-            <button className={`type ${target === (blocker.target ?? "main") ? "on" : ""}`} onClick={() => setTarget(blocker.target ?? "main")}>
-              {blocker.target ?? "main"} <span className="muted small">recommended</span>
+            <button className={`type ${target === recommended ? "on" : ""}`} onClick={() => setTarget(recommended)}>
+              {recommended} <span className="muted small">{itemReq ? "current branch · recommended" : "recommended"}</span>
             </button>
-            {current && current !== (blocker.target ?? "main") && (
+            {!itemReq && current && current !== recommended && (
               <button className={`type ${target === current ? "on" : ""}`} onClick={() => setTarget(current)}>
                 {current} <span className="muted small">current branch</span>
               </button>

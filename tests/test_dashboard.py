@@ -348,3 +348,16 @@ def test_settings_page_reads_and_saves_format_and_models(repo: Path, client: Tes
     assert client.put("/api/settings", json={"models": {}}).status_code == 200
     assert "models" not in yaml.safe_load((repo / "sdlc.config.yaml").read_text())
     assert TestClient(create_app(repo)).put("/api/settings", json={"documents_format": "short"}).status_code == 403
+
+
+def test_no_commit_or_switch_while_agents_run(repo: Path, client: TestClient) -> None:
+    req = state.new_item(repo, config.load(repo), "Refunds")["id"]
+    events.emit(repo, "run_started", req=req, run="r1")
+    events.emit(repo, "agent_start", req=req, agent_id="a1", agent="dev-test-writer")
+    events.emit(repo, "tool_use", req=req, agent_id="a1", tool="Write", detail="tests/test_refunds.py")
+    for url, body in (("/api/git/commit", {"files": ["x.py"], "message": "m", "target": "main"}),
+                      ("/api/git/switch", {"target": "main"})):
+        r = client.post(url, json=body)
+        assert r.status_code == 409 and f"Agents are running on {req}" in r.json()["detail"]
+    events.emit(repo, "run_finished", req=req, run="r1", status="finished")
+    assert "Agents are running" not in client.post("/api/git/switch", json={"target": "main"}).text  # run over

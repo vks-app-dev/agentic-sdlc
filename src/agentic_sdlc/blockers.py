@@ -5,6 +5,7 @@ checklist with buttons, and hold back "Run agents" until they are fixed:
 
 - `uncommitted`: files outside SDLC's own that would stop `sdlc prepare` making the work-item branch;
 - `other_branch`: the folder is on another work item's branch, so this item would start from that item's code;
+- `wrong_branch`: the item's code stage is under way but the folder is not on its branch `sdlc/<REQ>`;
 - `spec`: a spec a person writes (a task's, a bug's report) still has empty required sections.
 """
 
@@ -14,7 +15,8 @@ from typing import Any
 
 from . import config, gitops, state
 
-# Item artifacts stay with the item's branch; everything else dirty is project setup (config, standards, scripts).
+# Item artifacts stay with the item's branch; on the base branch everything else dirty is project setup (config,
+# standards, scripts). On a work-item branch every uncommitted file belongs to that work item.
 ITEM_PATHS = (r"specs/REQ-\d+", r"docs/(design|plan|dev|qa|release|rtm)/REQ-\d+", r"docs/adr/\d", r"\.sdlc/")
 
 # Sections a person fills in, per work type, while no agent stage writes the spec for them.
@@ -45,9 +47,25 @@ def is_item_file(path: str) -> bool:
     return any(re.match(p, path) for p in ITEM_PATHS)
 
 
-def setup_files(root: Path) -> list[str]:
-    """Uncommitted files that belong to the project setup, not to one work item."""
+# A work-item branch or one of its task branches.
+WORK_BRANCH = re.compile(r"sdlc/(REQ-\d+)(-T\d+)?")
+
+
+def current_branch(root: Path) -> str:
+    return gitops.git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False).strip()
+
+
+def loose_files(root: Path) -> list[str]:
+    """Uncommitted files outside SDLC's item artifacts, whatever branch the folder is on."""
     return [p for p in gitops.dirty_paths(root) if not is_item_file(p)]
+
+
+def setup_files(root: Path) -> list[str]:
+    """Uncommitted files that belong to the project setup, not to one work item. On a work-item branch there are
+    none: what is uncommitted there (tests, code an agent is writing) belongs to that work item."""
+    if WORK_BRANCH.fullmatch(current_branch(root)):
+        return []
+    return loose_files(root)
 
 
 def sections(text: str) -> dict[str, str]:
@@ -217,6 +235,14 @@ def find(root: Path, cfg: dict[str, Any], req: str, running: bool = False) -> li
     item = state.load(root, req)
     stage = item["current_stage"]
     nxt = state.next_action(root, cfg, req)
+    if nxt.get("reason") == "wrong_branch":  # the engine stopped the stage: the folder is on another branch
+        if running:  # never offer to move the folder under running agents
+            return []
+        own, branch = nxt["expected_branch"], nxt["branch"]
+        return [{"code": "wrong_branch", "title": f"Switch back to {own}",
+                 "detail": f"This folder is on {branch}, not {own}, while {req}'s {stage} is under way, so agents "
+                           f"would work on the wrong branch. Switch back to {own}.",
+                 "branch": branch, "target": own, "action": "switch"}]
     if not stage or nxt["action"] not in ("run_stage", "complete_stage"):
         return []
     out: list[dict[str, Any]] = []
@@ -226,13 +252,13 @@ def find(root: Path, cfg: dict[str, Any], req: str, running: bool = False) -> li
                     "detail": f"specs/{req}.md still needs: {', '.join(gaps)}. The coder and reviewers work from it.",
                     "sections": gaps, "file": f"specs/{req}.md", "action": "edit_spec"})
     if stage == "development" and (root / ".git").exists():
-        branch = gitops.git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False).strip()
+        branch = current_branch(root)
         own = f"sdlc/{req}"
         base = (cfg.get("integrations") or {}).get("base_branch") or "main"
         own_exists = bool(gitops.git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{own}", check=False).strip())
-        files = setup_files(root)
+        files = setup_files(root)  # none on a work-item branch: its uncommitted files are that item's
         foreign = [p for p in files if not gitops.managed(p)]
-        if foreign or (files and branch != base):
+        if not running and foreign:  # only the real case: setup files that would stop `sdlc prepare`
             out.append({"code": "uncommitted", "title": f"Commit {len(files)} setup file{'s' * (len(files) != 1)}",
                         "detail": "These changes are not committed, so the agents cannot start the work-item branch: "
                                   + ", ".join(files[:6]) + (f" and {len(files) - 6} more" if len(files) > 6 else ""),
@@ -258,10 +284,14 @@ def find(root: Path, cfg: dict[str, Any], req: str, running: bool = False) -> li
                         "worktrees": stuck, "action": "free_worktrees"})
         m = re.fullmatch(r"sdlc/(REQ-\d+)(-T\d+)?", branch)
         if not own_exists and m and m.group(1) != req:
+            theirs = loose_files(root)
             out.append({"code": "other_branch", "title": f"Start from {base}, not {m.group(1)}'s branch",
                         "detail": f"This folder is on {branch}, so {req} would start from {m.group(1)}'s unmerged "
-                                  f"code. Switch to {base} first (committing the setup files does this).",
-                        "branch": branch, "target": base, "action": "switch"})
+                                  f"code. Switch to {base} first."
+                                  + (f" Its uncommitted files belong to {m.group(1)}: commit them on {branch} first ("
+                                     + ", ".join(theirs[:6]) + (f" and {len(theirs) - 6} more" if len(theirs) > 6 else "")
+                                     + ")." if theirs else ""),
+                        "branch": branch, "target": base, "action": "switch", "files": theirs})
     if not running and (asked := _agent_help(root, req)):
         # what the agents said; it does not hold the next run back (the engine cannot tell when it is resolved)
         mentioned = [p for p in dict.fromkeys(re.findall(r"[\w./-]+\.(?:md|json|ya?ml|txt)", asked)) if (root / p).is_file()]
@@ -339,11 +369,16 @@ def spec_form(root: Path, item: dict[str, Any]) -> dict[str, Any]:
 def commit_setup(root: Path, cfg: dict[str, Any], files: list[str], message: str, target: str) -> dict[str, Any]:
     """A person commits project-setup files. To the base branch (default) the commit is made in a temporary
     worktree, then this folder switches to that branch with the files unchanged; to the current branch it is a
-    plain commit. Work-item files (specs, plans, state) are never part of it."""
+    plain commit. Work-item files (specs, plans, state) are never part of it. On a work-item branch the files are
+    that item's: they are only ever committed there, and the folder never leaves the branch."""
     import shutil
     import tempfile
 
-    dirty = set(setup_files(root))
+    branch = gitops.git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    item = WORK_BRANCH.fullmatch(branch)
+    if item and target != branch:
+        raise state.StateError(f"This folder is on {branch}: these files belong to that work item. Commit them there.")
+    dirty = set(loose_files(root))
     files = [f for f in dict.fromkeys(files) if f]
     if not files:
         raise state.StateError("Choose the files to commit")
@@ -351,7 +386,8 @@ def commit_setup(root: Path, cfg: dict[str, Any], files: list[str], message: str
         raise state.StateError(f"Not uncommitted setup files: {', '.join(bad)}")
     if not message.strip():
         raise state.StateError("Write a commit message")
-    branch = gitops.git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if item and not message.startswith(item.group(1)):
+        raise state.StateError(f"Commits on {branch} start with {item.group(1)}, e.g. “{item.group(1)}: {message.strip()}”")
     if target == branch:
         gitops.git(root, "add", "-A", "--", *files)
         gitops.git(root, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", message, "--", *files)
@@ -397,10 +433,12 @@ def commit_setup(root: Path, cfg: dict[str, Any], files: list[str], message: str
 
 
 def switch(root: Path, target: str) -> dict[str, Any]:
-    """A person moves this folder to the base branch (when nothing set-up-related is left uncommitted)."""
-    if left := setup_files(root):
-        raise state.StateError(f"Commit these first: {', '.join(left[:6])}")
+    """A person moves this folder to another branch (the base branch, or back to the work item's branch), only when
+    no uncommitted file outside SDLC's own would be carried along."""
     branch = gitops.git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if left := loose_files(root):
+        raise state.StateError(f"Commit these on {branch} first, so they do not move to {target}: {', '.join(left[:6])}"
+                               + (f" and {len(left) - 6} more" if len(left) > 6 else ""))
     gitops.git(root, "checkout", "--quiet", target)
     return {"branch": target, "from": branch}
 

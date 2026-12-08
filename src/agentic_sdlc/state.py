@@ -640,6 +640,22 @@ def update_task(root: Path, req: str, cfg: dict[str, Any], task_id: str, action:
 
 # ---- What should the orchestrator do next? ----
 
+# Stages whose work is committed on the work-item branch sdlc/<REQ>.
+WORK_BRANCH_STAGES = ("development", "qa", "release")
+
+
+def _off_branch(root: Path, req: str) -> str | None:
+    """The branch this folder is on when that is neither the item's branch nor one of its task branches (a coder's
+    worktree); None when it is, or when the repo has no git."""
+    if not (root / ".git").exists():
+        return None
+    from . import gitops
+
+    branch = gitops.git(root, "rev-parse", "--abbrev-ref", "HEAD", check=False).strip()
+    if not branch or re.fullmatch(rf"sdlc/{re.escape(req)}(-T\d+)?", branch):
+        return None
+    return branch
+
 def next_action(root: Path, cfg: dict[str, Any], req: str) -> dict[str, Any]:
     item = load(root, req)
     cur = item["current_stage"]
@@ -663,6 +679,11 @@ def next_action(root: Path, cfg: dict[str, Any], req: str) -> dict[str, Any]:
         return {**base, "action": "await_gate",
                 "message": f"Waiting for approval from {', '.join(st['gate'])}. "
                            f"Run `sdlc approve {req}` or `sdlc reject {req} -m \"why\"`."}
+    if cur in WORK_BRANCH_STAGES and st["status"] == IN_PROGRESS and (branch := _off_branch(root, req)):
+        own = f"sdlc/{req}"
+        return {**base, "action": "human_needed", "reason": "wrong_branch", "branch": branch, "expected_branch": own,
+                "message": f"This folder is on {branch}, not {own}. Run `sdlc prepare {req}` (or switch back), "
+                           f"then run again."}
     if cur == "development" and st["status"] == PENDING and (waiting := open_blockers(root, item)):
         return {**base, "action": "waiting", "blocked_by": waiting,
                 "message": f"Waits for {', '.join(waiting)}: Development starts when their Development is approved."}

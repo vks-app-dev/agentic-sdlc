@@ -5,6 +5,21 @@ same version; `sdlc doctor` warns when they differ.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-08
+
+### Fixed
+- Dashboard no longer commits a work item's files to the base branch or switches branches while agents run;
+  `sdlc next` stops when Development runs on the wrong branch.
+  - On a work-item branch (`sdlc/REQ-*`) uncommitted files belong to that work item, not to the project setup: the
+    "Commit N setup files" blocker is raised only on the base branch (or another non-work-item branch), and committing
+    from a work-item branch goes to that branch, with the work item's ID first in the message.
+  - `POST /api/git/commit` and `POST /api/git/switch` answer 409 while agents are running, and the dashboard offers
+    neither while they do.
+  - A new `wrong_branch` blocker (with a switch-back button) and `sdlc next` → `human_needed` when Development, QA or
+    Release is under way and the folder is not on `sdlc/<REQ>` or one of its task branches.
+  - `/sdlc-run` checks the branch after `sdlc prepare` and before every commit and merge, and stops if it is not
+    `sdlc/<REQ>`.
+
 ## [0.9.1] - 2026-12-03
 
 ### Changed

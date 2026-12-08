@@ -43,13 +43,16 @@ def test_blockers_found_fixed_from_the_dashboard(repo: Path) -> None:
     state.new_item(repo, c, "Record and list expenses")  # REQ-001, whose branch is checked out
     req = new_work(repo, c, "Upgrade FastAPI", "task", [], "Upgrade FastAPI to the latest version")["req"]
     codes = [b["code"] for b in blockers.find(repo, c, req)]
-    assert codes == ["spec", "uncommitted", "other_branch"]
+    assert codes == ["spec", "other_branch"]  # the files on sdlc/REQ-001 are REQ-001's, not setup files
     spec = blockers.find(repo, c, req)[0]
     assert spec["sections"] == ["What and why", "Done when"]
+    other = blockers.find(repo, c, req)[1]
+    assert other["target"] == "main" and {"scripts/staging.sh", ".gitignore"} <= set(other["files"])
+    assert "commit them on sdlc/REQ-001 first" in other["detail"]
 
     client = TestClient(create_app(repo), headers=human.browser_headers())
     inbox = client.get("/api/blockers").json()
-    assert inbox[0]["req"] == req and len(inbox[0]["blockers"]) == 3
+    assert inbox[0]["req"] == req and len(inbox[0]["blockers"]) == 2
 
     form = client.get(f"/api/items/{req}/spec").json()
     assert form["sections"][0]["value"] == "Upgrade FastAPI to the latest version"  # suggested from the request
@@ -60,14 +63,19 @@ def test_blockers_found_fixed_from_the_dashboard(repo: Path) -> None:
     text = (repo / "specs" / f"{req}.md").read_text()
     assert "- [ ] uv.lock pins fastapi 0.115" in text and "<!-- The technical work" in text
 
-    commit = next(b for b in client.get(f"/api/items/{req}").json()["blockers"] if b["code"] == "uncommitted")
-    assert commit["target"] == "main" and {"scripts/staging.sh", ".gitignore"} <= set(commit["files"])
-    done = client.post("/api/git/commit", json={"files": commit["files"], "message": "Project setup",
-                                               "target": "main"}).json()
-    assert done["switched"] and done["branch"] == "main"
-    assert git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
-    assert "scripts/staging.sh" in git(repo, "show", "--name-only", "main")
-    assert "scripts" not in git(repo, "show", "--name-only", "sdlc/REQ-001")  # the other item's branch is untouched
+    # switching would carry REQ-001's files along, and they are never committed to main from its branch
+    assert client.post("/api/git/switch", json={"target": "main"}).status_code == 409
+    files = other["files"]
+    r = client.post("/api/git/commit", json={"files": files, "message": "Project setup", "target": "main"})
+    assert r.status_code == 409 and "belong to that work item" in r.json()["detail"]
+    r = client.post("/api/git/commit", json={"files": files, "message": "Staging script", "target": "sdlc/REQ-001"})
+    assert r.status_code == 409 and "start with REQ-001" in r.json()["detail"]
+    done = client.post("/api/git/commit", json={"files": files, "message": "REQ-001: staging script",
+                                               "target": "sdlc/REQ-001"}).json()
+    assert not done["switched"] and done["branch"] == "sdlc/REQ-001"
+    assert "scripts/staging.sh" in git(repo, "show", "--name-only", "sdlc/REQ-001")
+    assert "scripts" not in git(repo, "show", "--name-only", "main")  # main is untouched
+    assert client.post("/api/git/switch", json={"target": "main"}).json()["branch"] == "main"
     assert (repo / f"specs/{req}.md").exists()  # the item's own spec came along, still uncommitted
     assert blockers.find(repo, config.load(repo), req) == []
     # people only: an agent calling the API cannot commit
@@ -132,6 +140,7 @@ def test_task_left_in_progress_is_reset_by_a_person(repo: Path) -> None:
     c = config.load(repo)
     req = new_work(repo, c, "Upgrade FastAPI", "task", [], "x")["req"]
     blockers.write_spec(repo, state.load(repo, req), {"What and why": "Upgrade.", "Done when": "lock pins 0.115"})
+    git(repo, "checkout", "-q", "-B", f"sdlc/{req}")  # the item's own branch, from main
     state.start_stage(repo, req)
     state.update_task(repo, req, c, "T1", "start")
     assert [b["code"] for b in blockers.find(repo, c, req)] == ["orphan_task"]
@@ -268,3 +277,88 @@ def test_open_questions_in_bold_and_non_blocking_are_read(repo: Path) -> None:
     r = questions.answer(repo, state.load(repo, req), {"Q2": "(a) refuse on zero rows"}, by="dev")
     assert r["saved"] == ["Q2"] and r["blocking_open"] == 1
     assert "- [x] **Q2 (AC-29, blocking):**" in spec.read_text()
+
+
+def in_development(repo: Path) -> tuple[str, dict]:
+    """REQ-001 (a task) with Development under way on its own branch sdlc/REQ-001, nothing else uncommitted."""
+    (repo / "scripts" / "staging.sh").unlink()
+    (repo / ".gitignore").unlink()
+    c = config.load(repo)
+    req = new_work(repo, c, "Upgrade FastAPI", "task", [], "x")["req"]
+    assert req == "REQ-001" and git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "sdlc/REQ-001"
+    blockers.write_spec(repo, state.load(repo, req), {"What and why": "Upgrade.", "Done when": "lock pins 0.115"})
+    state.start_stage(repo, req)
+    return req, c
+
+
+def test_files_on_the_work_item_branch_belong_to_the_item(repo: Path) -> None:
+    req, c = in_development(repo)
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_x.py").write_text("def test_x(): assert False\n")  # the test writer at work
+    assert blockers.setup_files(repo) == []
+    assert "uncommitted" not in [b["code"] for b in blockers.find(repo, c, req)]
+    with pytest.raises(state.StateError, match="belong to that work item"):
+        blockers.commit_setup(repo, c, ["tests/test_x.py"], "Project setup", "main")
+    assert git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "sdlc/REQ-001"  # the folder stayed
+    assert "tests/test_x.py" not in git(repo, "ls-tree", "-r", "--name-only", "main")
+
+
+def test_setup_files_on_the_base_branch_still_block_prepare(repo: Path) -> None:
+    git(repo, "checkout", "-q", "main")
+    (repo / "scripts" / "x.sh").write_text("#!/bin/sh\n")
+    c = config.load(repo)
+    state.new_item(repo, c, "Earlier item")  # REQ-001 owns the fixture's sdlc/REQ-001 branch
+    req = new_work(repo, c, "Upgrade FastAPI", "task", [], "x")["req"]
+    blockers.write_spec(repo, state.load(repo, req), {"What and why": "Upgrade.", "Done when": "lock pins 0.115"})
+    assert state.next_action(repo, c, req)["action"] == "run_stage"  # Development pending: `sdlc prepare` may run
+    found = {b["code"]: b for b in blockers.find(repo, c, req)}
+    assert set(found) == {"uncommitted"} and found["uncommitted"]["target"] == "main"
+    assert "scripts/x.sh" in found["uncommitted"]["files"]
+    assert blockers.find(repo, c, req, running=True) == []
+
+
+def test_another_items_branch_during_development_is_the_wrong_branch(repo: Path) -> None:
+    req, c = in_development(repo)
+    git(repo, "checkout", "-q", "-b", "sdlc/REQ-002")
+    nxt = state.next_action(repo, c, req)
+    assert nxt["action"] == "human_needed" and "sdlc/REQ-002, not sdlc/REQ-001" in nxt["message"]
+    found = blockers.find(repo, c, req)
+    assert [b["code"] for b in found] == ["wrong_branch"] and found[0]["target"] == "sdlc/REQ-001"
+    assert blockers.find(repo, c, req, running=True) == []  # never offered while agents run
+    client = TestClient(create_app(repo), headers=human.browser_headers())
+    assert client.post("/api/git/switch", json={"target": "sdlc/REQ-001"}).json()["branch"] == "sdlc/REQ-001"
+    assert state.next_action(repo, c, req)["action"] == "run_stage"
+
+
+def test_engine_stops_development_on_the_wrong_branch(repo: Path) -> None:
+    req, c = in_development(repo)
+    assert state.next_action(repo, c, req)["action"] == "run_stage"
+    git(repo, "checkout", "-q", "-b", f"sdlc/{req}-T1")  # a coder's task branch
+    assert state.next_action(repo, c, req)["action"] == "run_stage"
+    git(repo, "checkout", "-q", "main")
+    nxt = state.next_action(repo, c, req)
+    assert nxt["action"] == "human_needed" and nxt["branch"] == "main"
+    assert "This folder is on main, not sdlc/REQ-001" in nxt["message"] and f"sdlc prepare {req}" in nxt["message"]
+    assert [b["code"] for b in blockers.find(repo, c, req)] == ["wrong_branch"]
+
+
+def test_incident_no_commit_or_switch_while_agents_write_tests(repo: Path) -> None:
+    """aide-engine REQ-001: the dashboard offered to commit the test writer's files to main mid-run."""
+    from agentic_sdlc import events
+
+    req, c = in_development(repo)
+    events.emit(repo, "run_started", req=req, run="r1")
+    events.emit(repo, "agent_start", req=req, agent_id="a1", agent="dev-test-writer")
+    events.emit(repo, "tool_use", req=req, agent_id="a1", tool="Write", detail="tests/test_x.py")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_x.py").write_text("def test_x(): assert False\n")
+    client = TestClient(create_app(repo), headers=human.browser_headers())
+    item = client.get(f"/api/items/{req}").json()
+    assert not [b for b in item["blockers"] if b["action"] in ("commit", "switch")]
+    assert all(b["action"] not in ("commit", "switch") for i in client.get("/api/blockers").json() for b in i["blockers"])
+    for url, body in (("/api/git/commit", {"files": ["tests/test_x.py"], "message": "m", "target": "main"}),
+                      ("/api/git/switch", {"target": "main"})):
+        r = client.post(url, json=body)
+        assert r.status_code == 409 and "Agents are running on REQ-001" in r.json()["detail"]
+    assert git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "sdlc/REQ-001"
+    assert state.next_action(repo, c, req)["action"] == "run_stage"

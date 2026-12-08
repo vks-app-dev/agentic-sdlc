@@ -33,6 +33,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     state.start_stage(tmp_path, "REQ-001")
     state.complete_stage(tmp_path, "REQ-001", c)
     state.approve(tmp_path, "REQ-001", c, "lead")
+    git(tmp_path, "checkout", "-q", "-b", "sdlc/REQ-001")  # code stages run on the work-item branch
     state.start_stage(tmp_path, "REQ-001")
     state.update_task(tmp_path, "REQ-001", c, "T1", "start")
     state.update_task(tmp_path, "REQ-001", c, "T1", "done")

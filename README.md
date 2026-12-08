@@ -36,7 +36,7 @@ the GitHub CLI (`gh`) for pull requests.
 **1. Install once per machine**
 
 ```bash
-uv tool install git+https://github.com/vks-app-dev/agentic-sdlc@v0.9.1   # the `sdlc` command
+uv tool install git+https://github.com/vks-app-dev/agentic-sdlc@v0.9.2   # the `sdlc` command
 claude plugin marketplace add vks-app-dev/agentic-sdlc                    # the agents
 claude plugin install agentic-sdlc@agentic-sdlc
 sdlc --version
